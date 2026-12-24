@@ -30,7 +30,7 @@ The interface is in English and French.
 ## You need
 
 - Windows 10 or 11
-- GTA VI on PC
+- Your own copy of the game 
 - VODKA with its `vise-textures.asi` plugin, which loads the replaced images
 
 ## Install
