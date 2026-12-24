@@ -62,6 +62,10 @@ Images are 2048 × 2048. Transparent areas show the car's paint.
 - A few vehicles are not identified yet and only have the flat image.
 - A game update can change the files this app reads.
 
+## Local scripting
+
+The [JSON CLI](cli/README.md) can extract panels, compose artwork, render and compare revisions, then plan, verify or undo an installation.
+
 ## Build from source
 
 You need [Rust](https://rustup.rs).

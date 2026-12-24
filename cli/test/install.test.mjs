@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -82,3 +84,22 @@ for (const action of ['apply','rollback']) {
     else assert.deepEqual(fs.readFileSync(third),original);
   });
 }
+
+test('CLI status and rollback reopen the journal in separate processes',t => {
+  const { prepare,run,store,third,original } = fixture(t);
+  const op = prepare('A');
+  run('apply',op);
+  function cli(action) {
+    const script = fileURLToPath(new URL('../livery.mjs',import.meta.url));
+    const result = spawnSync(process.execPath,[script,action,'-'],{
+      input: JSON.stringify({operationId: op.operationId}),encoding:'utf8',
+      env: {...process.env,LIVERY_STORE:store}
+    });
+    assert.equal(result.status,0,result.stdout+result.stderr);
+    return JSON.parse(result.stdout);
+  }
+  assert.ok(cli('status').verified);
+  assert.ok(cli('rollback').restored);
+  assert.equal(cli('status').state,'rolledBack');
+  assert.deepEqual(fs.readFileSync(third),original);
+});

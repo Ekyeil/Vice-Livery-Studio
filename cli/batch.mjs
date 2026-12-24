@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { canvas, check, encode, failure, readPNG, save, writeJSON, writePNG } from './io.mjs';
+import { canvas, check, digest, encode, failure, readPNG, save, writeJSON, writePNG } from './io.mjs';
 import { flatten } from './project.mjs';
 import { render } from './render.mjs';
 import { validate, revision } from './validate.mjs';
@@ -24,15 +24,20 @@ export function review(context, options, preview = true) {
   const { report, image } = validate(slot,model,bytes,options);
   const { revisionId } = report;
   const result = { revisionId, validation: report, layers: project?.reports };
-  if (project) result.png = save(path.join(options.out,'flattened.png'),bytes);
+  if (project && options.out) result.png = save(path.join(options.out,'flattened.png'),bytes);
   if (!preview || !report.valid) return result;
-  if (slot.kind === 'design') {
-    // Design PNGs store colour zones. Only show the raw sheet in this workflow.
+  let art = image;
+  if (slot.kind === 'design' && slot.looks) {
+    art = context.colorize(bytes,options.look);
+    result.look = options.look ?? 0;
+  } else if (slot.kind === 'design') {
     result.preview = render(null,image,revisionId,options);
-  } else {
-    if (!slot.maskKey) for (let i = 3; i < image.data.length; i += 4) image.data[i] = 255;
-    result.preview = render(model,image,revisionId,options);
+    result.preview.rawZones = true;
+  } else if (!slot.maskKey || slot.maskMatches === false) {
+    for (let i = 3; i < image.data.length; i += 4) image.data[i] = 255;
   }
+  result.preview ??= render(model,art,revisionId,options);
+  if (options.output) result.output = Object.values(result.preview.files)[0];
   result.revisionPath = save(location(store,revisionId),bytes);
   return result;
 }
@@ -65,7 +70,8 @@ export function batch(context, options) {
     try {
       check(typeof name === 'string' && name && !seen.has(name), 'INVALID_NAME');
       seen.add(name);
-      const dir = path.join(out,Buffer.from(name).toString('hex'));
+      check(Boolean(png) !== Boolean(project), 'ONE_INPUT_REQUIRED', 'Pass png or project');
+      const dir = path.join(out,digest(Buffer.from(name)));
       const result = review(context,{ png,project,paint,views,size,protected: regions,out: dir,
         overlay: options.overlay && path.join(dir,'overlay.png') });
       return { name,...result };

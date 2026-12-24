@@ -79,14 +79,16 @@ export function render(model, art, revisionId, options) {
   const { views = presets, paint = '#9aa3a6', size = [1280,720], out } = options;
   check(/^#[a-f0-9]{6}$/i.test(paint), 'INVALID_PAINT');
   check(Array.isArray(views) && views.length && views.every(v => presets.includes(v)), 'UNKNOWN_VIEW');
+  check(Array.isArray(size) && size.length === 2, 'INVALID_SIZE');
+  check(!options.output || !model || views.length === 1, 'ONE_VIEW_REQUIRED', 'Choose a single view for output');
   const rgb = Buffer.from(paint.slice(1),'hex'), files = {};
   if (!model) {
-    files.flat = writePNG(path.join(out,'flat.png'), art);
+    files.flat = writePNG(options.output || path.join(out,'flat.png'), art);
   } else {
     const groups = [...model.groups, ...wheels(model)];
     for (const view of views) {
       const image = frame(groups, camera(model,view), art, rgb, ...size);
-      files[view] = writePNG(path.join(out,view+'.png'), image);
+      files[view] = writePNG(options.output || path.join(out,view+'.png'), image);
     }
   }
   return { revisionId, paint, size: model ? size : [art.width,art.height], flatOnly: !model, files };

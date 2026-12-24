@@ -47,7 +47,7 @@ export function validate(slot, model, bytes, options = {}) {
     }
   }
   if (!alpha.partial && !alpha.opaque) finding('error','FULLY_TRANSPARENT');
-  if (slot.diffuseKey && !slot.maskKey && (alpha.partial || alpha.transparent)) {
+  if (slot.diffuseKey && (!slot.maskKey || slot.maskMatches === false) && (alpha.partial || alpha.transparent)) {
     finding('warning','ALPHA_IGNORED');
   }
   if (lost) finding('warning','OUTSIDE_UV',{ pixels: lost, box: [left,top,right-left+1,bottom-top+1] });

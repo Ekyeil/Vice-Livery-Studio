@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod bridge;
 mod catalog;
 mod mesh;
 mod tex;
@@ -244,6 +245,11 @@ fn set_setting(app: State<App>, key: String, value: String) -> Res<Value> {
 
 #[tauri::command(async)]
 fn get_catalog(h: AppHandle, app: State<App>, force: bool) -> Res<Value> {
+    let catalog = read_catalog(&app, force, |n| { let _ = h.emit("progress", n); })?;
+    serde_json::to_value(&*catalog).map_err(e("catalogue"))
+}
+
+fn read_catalog(app: &App, force: bool, progress: impl Fn(usize) + Sync) -> Res<Arc<Catalog>> {
     let _one = app.job.lock().unwrap();
     let lib = app.lib()?;
     let file = app.data.join("catalog.json");
@@ -256,7 +262,7 @@ fn get_catalog(h: AppHandle, app: State<App>, force: bool) -> Res<Value> {
             if !app.tool.is_file() || !app.tool.with_file_name("gta6_names").is_dir() { return Err("err_tool".into()); }
             let tmp = app.work("catalog")?;
             let _ = std::fs::remove_dir_all(&tmp);
-            let r = catalog::build(&app.tool(None), |k| lib.has(k), &tmp, |n| { let _ = h.emit("progress", n); });
+            let r = catalog::build(&app.tool(None), |k| lib.has(k), &tmp, progress);
             let _ = std::fs::remove_dir_all(&tmp);
             let _ = std::fs::remove_dir_all(app.data.join("models"));
             let c = r?;
@@ -266,7 +272,7 @@ fn get_catalog(h: AppHandle, app: State<App>, force: bool) -> Res<Value> {
     };
     let c = Arc::new(c);
     app.s.lock().unwrap().catalog = Some(c.clone());
-    serde_json::to_value(&*c).map_err(e("catalogue"))
+    Ok(c)
 }
 
 
@@ -274,37 +280,20 @@ fn get_catalog(h: AppHandle, app: State<App>, force: bool) -> Res<Value> {
 #[tauri::command(async)]
 fn query_liveries(app: State<App>, vehicle: Option<String>, images_only: Option<bool>, workshop: Option<u8>) -> Res<Value> {
     let catalog = app.s.lock().unwrap().catalog.clone().ok_or("catalogue has not been loaded")?;
-    let mut rows = Vec::new();
-    for car in &catalog.vehicles {
-        if vehicle.as_ref().is_some_and(|id| id != &car.id) { continue; }
-        for livery in &car.liveries {
-            let is_image = livery.diffuse.len() == 16 && u64::from_str_radix(&livery.diffuse, 16).is_ok();
-            if images_only == Some(true) && !is_image { continue; }
-            if workshop.is_some_and(|shop| !livery.offer.shops.contains(&shop)) { continue; }
-            let references: Vec<Value> = catalog.vehicles.iter().flat_map(|other| {
-                other.liveries.iter().filter(move |candidate| candidate.diffuse == livery.diffuse)
-                    .map(move |candidate| json!({ "vehicleId": other.id, "diffuseKey": candidate.diffuse }))
-            }).collect();
-            rows.push(json!({
-                "vehicleId": car.id, "vehicleName": car.name,
-                "diffuseKey": livery.diffuse, "maskKey": livery.mask,
-                "kind": if is_image { "image" } else { "design" },
-                "offer": livery.offer, "previewAvailable": car.archive.is_some(),
-                "unlockStatus": "unknown_without_save_data",
-                "sharedTextureReferences": references
-            }));
-        }
-    }
-    Ok(json!({ "schemaVersion": 1, "results": rows }))
+    Ok(bridge::query(&catalog, vehicle.as_deref(), images_only.unwrap_or(false), workshop, false))
 }
 
 #[tauri::command(async)]
 fn model(app: State<App>, id: String) -> Res<Response> {
+    model_bytes(&app, id).map(Response::new)
+}
+
+fn model_bytes(app: &App, id: String) -> Res<Vec<u8>> {
     let v = app.s.lock().unwrap().catalog.as_ref().and_then(|c| c.vehicles.iter().find(|v| v.id == id).cloned()).ok_or("unknown vehicle")?;
     let archive = v.archive.ok_or("err_model")?;
     let dir = app.data.join("models");
     let file = dir.join(format!("{id}.bin"));
-    if let Ok(b) = std::fs::read(&file) { return Ok(Response::new(b)); }
+    if let Ok(b) = std::fs::read(&file) { return Ok(b); }
     let _one = app.job.lock().unwrap();
     std::fs::create_dir_all(&dir).map_err(e("models"))?;
     let names = dir.join("names");
@@ -315,7 +304,7 @@ fn model(app: State<App>, id: String) -> Res<Response> {
     let tmp = app.work("model")?;
     let b = mesh::export(&tool, &archive, &format!("{id}_mid"), &tmp).or_else(|_| mesh::export(&tool, &archive, &id, &tmp)).map_err(|_| "err_model".to_string())?;
     let _ = std::fs::write(&file, &b);
-    Ok(Response::new(b))
+    Ok(b)
 }
 
 fn load(app: &App, path: &Path, d: &str, m: &str) -> Res<Value> {
@@ -353,12 +342,7 @@ fn set_aside(p: &Path) -> Res<()> {
     std::fs::rename(p, to).map_err(e("err_locked"))
 }
 
-#[tauri::command(async)]
-fn install(app: State<App>) -> Res<Value> {
-    let _one = app.job.lock().unwrap();
-    let p = app.s.lock().unwrap().pending.clone().ok_or("no image chosen")?;
-    let lib = app.lib()?;
-    let dir = app.mods()?.join(OWN);
+fn replacement_files(lib: &Library, p: &Pending) -> Res<Vec<(u64, Vec<u8>)>> {
     let mut files: Vec<(u64, Vec<u8>)> = vec![];
     if p.d.is_empty() {
         let k = u64::from_str_radix(&p.m, 16).map_err(e("livery"))?;
@@ -377,6 +361,16 @@ fn install(app: State<App>) -> Res<Value> {
             files.push((mk, lib.build(mk, &mask)?));
         }
     }
+    Ok(files)
+}
+
+#[tauri::command(async)]
+fn install(app: State<App>) -> Res<Value> {
+    let _one = app.job.lock().unwrap();
+    let p = app.s.lock().unwrap().pending.clone().ok_or("no image chosen")?;
+    let lib = app.lib()?;
+    let dir = app.mods()?.join(OWN);
+    let files = replacement_files(&lib, &p)?;
     std::fs::create_dir_all(&dir).map_err(e("mods folder"))?;
     let tmp = |k: u64| dir.join(format!("{k:016X}.tmp"));
     for (k, b) in &files { std::fs::write(tmp(*k), b).map_err(e("mods folder"))?; }
@@ -475,6 +469,11 @@ fn main() {
     let mut settings: Settings = std::fs::read(data.join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     if settings.out.is_empty() { settings.out = here.join("Extracted").display().to_string(); }
     let app = App { tool: here.join("tools/openrage-cli.exe"), data: data.clone(), s: Mutex::new(Inner { settings, ..Default::default() }), job: Mutex::new(()) };
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("--livery-job")) {
+        if let Some(dir) = args.next() { bridge::run(&app, Path::new(&dir)); }
+        return;
+    }
     std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data.join("webview"));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
