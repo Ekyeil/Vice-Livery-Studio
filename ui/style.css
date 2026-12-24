@@ -49,7 +49,7 @@ header h1{font-size:34px;line-height:1.2;white-space:nowrap;overflow:hidden;text
 #drop{position:absolute;inset:14px;border:2px dashed var(--cut);border-radius:12px;background:#18211fd9;display:grid;place-content:center;text-align:center;gap:4px;pointer-events:none}
 #drop b{font:600 32px "Barlow Condensed"}#drop span{color:var(--soft)}
 footer{padding:12px 18px 14px;border-top:1px solid var(--line)}
-footer .seg{display:inline-flex;margin-bottom:10px}
+footer .seg{display:inline-flex;margin-bottom:10px}footer .check{display:inline-flex;margin-left:18px;color:var(--soft)}
 #strip{display:flex;gap:10px;overflow-x:auto;padding:3px 3px 8px;outline-offset:2px}
 .liv{flex:none;width:116px;cursor:pointer}
 .liv .pic{position:relative;height:116px;border-radius:7px;overflow:hidden;background:var(--mat)}
@@ -58,6 +58,10 @@ footer .seg{display:inline-flex;margin-bottom:10px}
 .liv p{margin-top:6px;font-size:13px;line-height:1.25;color:var(--soft);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .liv[aria-selected=true] p{color:var(--ink)}
 .tag{position:absolute;left:0;bottom:0;background:var(--cut);color:#fff;font-size:12px;font-weight:600;padding:2px 8px;border-top-right-radius:6px}
+
+.offer{position:absolute;left:6px;top:6px;background:#101716e0;color:var(--ink);font-size:12px;font-weight:500;padding:2px 7px;border-radius:5px}
+.liv.off:not([aria-selected=true]) img.on{opacity:.45}
+.zones input{width:40px;height:32px;cursor:pointer}.zones button{width:auto;height:auto;border:0;border-radius:6px;padding:6px 10px}
 
 #side{border-left:1px solid var(--line);padding:18px;display:flex;flex-direction:column;gap:14px;overflow-y:auto;user-select:text}
 #side h2{font-size:26px}

@@ -24,8 +24,14 @@ Les fichiers du jeu ne sont jamais modifiés : tout va dans
 VODKA\mods\textures\livery_studio. Si un autre mod remplace déjà la même image,
 son fichier est mis de côté (renommé en .off), pas supprimé.
 
-« Motifs recolorables » : le jeu choisit leurs couleurs. Les remplacer n'a pas
-encore été essayé en jeu.
+« Pas en vente » : dans les fichiers du jeu, mais aucun atelier ne la vend.
+« À débloquer » : une condition est à remplir d'abord.
+Ces infos sont lues dans les fichiers du jeu, elles n'ont pas toutes été
+vérifiées en jeu.
+
+« Motifs recolorables » : tu peux changer leurs couleurs dans l'aperçu. Leur PNG
+contient des zones, pas un dessin : pour mettre ton propre dessin, remplace
+plutôt une livrée. Remplacer un motif n'a pas encore été essayé en jeu.
 
 
 ENGLISH
@@ -50,8 +56,13 @@ Game files are never modified: everything goes to
 VODKA\mods\textures\livery_studio. If another mod already replaces the same
 image, its file is set aside (renamed to .off), not deleted.
 
-"Recolourable designs": the game picks their colours. Replacing one has not
-been tried in the game yet.
+"Not in shops": in the game files, but no workshop sells it.
+"To unlock": a condition must be met first.
+This is read from the game files and has not all been checked in the game.
+
+"Recolourable designs": you can change their colours in the preview. Their PNG
+holds zones, not a picture: to put your own art on a car, replace a livery
+instead. Replacing a design has not been tried in the game yet.
 
 
 CREDITS

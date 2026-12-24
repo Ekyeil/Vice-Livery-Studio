@@ -1,8 +1,8 @@
 import { Viewer, parse, drawGuide } from './viewer.js';
 import { T } from './i18n.js';
 const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event, { open } = window.__TAURI__.dialog;
-const $ = s => document.getElementById(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k.filter(x => x != null)); return e; };
-const S = { st: null, cat: [], q: '', scope: 'all', car: null, kind: 'color', liv: null, view: '3d', lines: false, pend: null, model: null, rev: 1, color: '#9aa3a6', hold: false };
+const $ = s => document.getElementById(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k.filter(x => x != null && x !== false)); return e; };
+const S = { st: null, cat: [], q: '', scope: 'all', car: null, kind: 'color', liv: null, view: '3d', lines: false, pend: null, model: null, rev: 1, color: '#9aa3a6', hold: false, only: localStorage.only === '1' };
 let L = T.en, lang = 'en', viewer, use = new Map(), token = 0;
 const t = (k, v = {}) => (L[k] ?? T.en[k] ?? k).replace(/\{(\w+)\}/g, (_, x) => v[x]);
 const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -14,7 +14,10 @@ function livTitle(l, v = S.car) { if (livName(l)) return livName(l); const same 
 const main = l => l.diffuse || l.mask;
 const inst = l => S.st.installed.find(i => i.key === main(l));
 const errText = e => { const s = String(e), k = s.match(/err_\w+/); return k ? t(k[0]) : s; };
-const url = (l, level, stock) => `http://tex.localhost/art/${l.diffuse || '-'}/${l.mask || '-'}/${level}/${stock ? 'stock' : 'now'}?v=${stock ? 0 : S.rev}`;
+// a design is one mask with several menu entries: each entry becomes a tile with its own starting colours
+const spread = l => l.looks.length ? l.looks.map(k => ({ diffuse: '', mask: l.mask, names: k.names, offer: k.offer, colors: k.colors, all: l.looks, edit: {} })) : [l];
+const spec = l => l.colors ? l.colors.replace(/[0-9A-F]{6}/g, c => l.edit[c] || c) : '-';
+const url = (l, level, stock) => `http://tex.localhost/art/${l.diffuse || '-'}/${l.mask || '-'}/${level}/${stock ? 'stock' : 'now'}/${spec(l)}?v=${stock ? 0 : S.rev}`;
 
 let tt; function toast(msg, bad, act) { const e = $('toast'); e.className = bad ? 'bad' : ''; e.replaceChildren(el('span', { textContent: msg })); if (act) e.append(el('button', { textContent: act[0], onclick: act[1] })); e.hidden = false; clearTimeout(tt); tt = setTimeout(() => e.hidden = true, bad ? 9000 : 6000); }
 const guard = f => async (...a) => { try { return await f(...a); } catch (e) { console.error(e); toast(errText(e), true); } };
@@ -48,7 +51,7 @@ async function pickCar(v, liv) {
   if (S.pend) await drop();
   S.car = v; const has = k => v.liveries.some(l => !l.diffuse === (k === 'pattern'));
   if (liv) S.kind = liv.diffuse ? 'color' : 'pattern'; else if (!has(S.kind)) S.kind = has('color') ? 'color' : 'pattern';
-  S.liv = liv || v.liveries.find(l => !l.diffuse === (S.kind === 'pattern'));
+  S.liv = liv || shown()[0];
   $('list').querySelectorAll('.car').forEach(e => e.setAttribute('aria-selected', e._v === v));
   $('car').textContent = carName(v); $('carid').textContent = v.id;
   drawStrip(); drawSide(); showArt(); loadModel(v);
@@ -66,13 +69,13 @@ const hint = () => { $('hint').textContent = S.view === '3d' ? (S.model ? t('hin
 
 // ---- liveries of the car
 const eye = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { const i = e.target; eye.unobserve(i); i.onload = () => i.classList.add('on'); i.src = i.dataset.src; } }), { rootMargin: '0px 300px' });
-const shown = () => S.car.liveries.filter(l => !l.diffuse === (S.kind === 'pattern'));
+const kept = l => !S.only || l.offer.state > 0 || inst(l) || l === S.liv, shown = () => S.car.liveries.filter(l => !l.diffuse === (S.kind === 'pattern') && kept(l));
 function drawStrip() {
-  select($('kind'), 'k', S.kind); const c = S.car.liveries.filter(l => l.diffuse).length; label('kind', 'color', c); label('kind', 'pattern', S.car.liveries.length - c);
+  select($('kind'), 'k', S.kind); const all = S.car.liveries.filter(kept), c = all.filter(l => l.diffuse).length; label('kind', 'color', c); label('kind', 'pattern', all.length - c);
   const box = $('strip'), keep = box.scrollLeft;
   box.replaceChildren(...shown().map(l => { const img = el('img', { alt: '' }); img.dataset.src = url(l, 3); eye.observe(img);
-    const pic = el('div', { className: 'pic' }, img, inst(l) && el('span', { className: 'tag', textContent: t('mod').replace(/s$/, '') }));
-    const e = el('div', { className: 'liv', title: livTitle(l), onclick: () => pickLiv(l) }, pic, el('p', { textContent: livTitle(l) })); e._l = l; e.setAttribute('role', 'option'); e.setAttribute('aria-selected', l === S.liv); return e; }));
+    const pic = el('div', { className: 'pic' }, img, inst(l) && el('span', { className: 'tag', textContent: t('mod').replace(/s$/, '') }), l.offer.state < 2 && el('span', { className: 'offer', textContent: t('tag' + l.offer.state) }));
+    const e = el('div', { className: 'liv' + (l.offer.state ? '' : ' off'), title: livTitle(l), onclick: () => pickLiv(l) }, pic, el('p', { textContent: livTitle(l) })); e._l = l; e.setAttribute('role', 'option'); e.setAttribute('aria-selected', l === S.liv); return e; }));
   if (!shown().length) box.append(el('p', { className: 'none', textContent: t('noLiv') }));
   box.scrollLeft = keep; box.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -82,7 +85,7 @@ async function pickLiv(l) { if (!l || l === S.liv) return; if (S.pend) await dro
 let artN = 0;
 async function showArt() {
   const l = S.liv, k = ++artN; if (!l) { viewer.livery(null); $('art').removeAttribute('src'); return; }
-  const src = S.pend && !S.hold ? `http://tex.localhost/pending?v=${S.pend.n}` : url(l, 0, S.hold);
+  const src = S.pend && !S.hold ? `http://tex.localhost/pending/${spec(l)}?v=${S.pend.n}` : url(l, 0, S.hold);
   try { const b = await (await fetch(src)).blob(); if (!b.type.startsWith('image')) throw await b.text(); const im = await createImageBitmap(b, { premultiplyAlpha: 'none' }); if (k !== artN) return;
     viewer.livery(im); const o = $('art').src; $('art').src = URL.createObjectURL(b); if (o.startsWith('blob:')) URL.revokeObjectURL(o);
   } catch (e) { if (k === artN) { viewer.livery(null); toast(errText(e), true); } }
@@ -108,8 +111,11 @@ function drawSide() {
     k.push(el('p', { className: 'state' + (i ? ' on' : ''), textContent: t(i ? (i.own ? 'yours' : 'other') : 'orig'), title: i ? i.path : '' }));
     acts.append(btn('extract', 'film', () => extract(false)), btn('replace', 'film', choose)); if (i) acts.append(btn('extractOrig', '', () => extract(true)), btn('restore', '', restore)); k.push(acts);
   }
-  if (!l.diffuse) k.push(el('p', { className: 'warn', textContent: t('patNote') }));
-  k.push(el('hr'));
+  if (l.colors) k.push(el('hr'), el('h3', { textContent: t('zones') }), drawZones(l), el('p', { textContent: t('zonesNote') }), el('p', { className: 'warn', textContent: t('patNote') }));
+  k.push(el('hr'), el('h3', { textContent: t('offer' + l.offer.state) }), el('p', { textContent: t('offerNote' + l.offer.state) }));
+  const shops = [...new Set(l.offer.shops.map(b => L.shops[b]).filter(Boolean))]; if (shops.length) k.push(el('p', { textContent: t('shop', { s: shops.join(', ') }) }));
+  const twins = (l.all || []).filter(x => x.names.length && x.colors !== l.colors).map(x => x.names[0][lang]);
+  if (twins.length) k.push(el('h3', { textContent: t('twins') }), el('ul', {}, ...[...new Set(twins)].map(n => el('li', { textContent: n }))));
   if (l.names.length > 1) k.push(el('h3', { textContent: t('used1') }), el('ul', {}, ...l.names.map(n => el('li', { textContent: n[lang] }))));
   const others = (use.get(main(l)) || []).filter(v => v !== S.car);
   if (others.length) { const n = [...new Set(others.map(carName))]; k.push(el('h3', { textContent: t('also') }), el('p', { textContent: n.slice(0, 5).join(', ') + (n.length > 5 ? ' ' + t('more', { n: n.length - 5 }) : '') })); }
@@ -119,6 +125,16 @@ function drawSide() {
   k.push(el('div', { className: 'push' }), el('h3', { textContent: t('paint') }), pal, el('p', { textContent: t('paintNote') }));
   box.replaceChildren(...k);
 }
+
+// the colours a design shows, each one editable in the preview
+function drawZones(l) {
+  const box = el('div', { className: 'paint zones' });
+  const fill = () => { box.replaceChildren(...l.areas.map(([c, share]) => el('input', { type: 'color', value: '#' + (l.edit[c] || c).toLowerCase(), title: t('share', { n: share < .01 ? '< 1' : Math.round(share * 100) }), oninput: e => { l.edit[c] = e.target.value.slice(1).toUpperCase(); recolor(l); reset.hidden = false; } })), reset); reset.hidden = !Object.keys(l.edit).length; };
+  const reset = el('button', { className: 'quiet', textContent: t('reset'), onclick: () => { l.edit = {}; fill(); recolor(l); } });
+  if (l.areas) fill(); else invoke('design_colors', { m: l.mask, colors: l.colors }).then(a => { l.areas = a; fill(); }).catch(e => toast(errText(e), true));
+  return box;
+}
+let rt; function recolor(l) { clearTimeout(rt); rt = setTimeout(() => { if (l !== S.liv) return; showArt(); const i = [...$('strip').querySelectorAll('.liv')].find(e => e._l === l)?.querySelector('img'); if (i) i.src = url(l, 3); }, 120); }
 
 const extract = guard(async stock => {
   const l = S.liv, f = await invoke('extract', { d: l.diffuse, m: l.mask, car: carName(S.car), name: livTitle(l) + (stock && inst(l) ? ' (original)' : ''), stock });
@@ -148,6 +164,7 @@ $('q').onkeydown = e => { if (e.key === 'Enter') { const f = $('list').querySele
 $('scope').onclick = e => { const s = e.target.closest('button')?.dataset.s; if (s) { S.scope = s; select($('scope'), 's', s); drawCars(); } };
 $('view').onclick = e => { const v = e.target.dataset.v; if (v) setView(v); };
 $('kind').onclick = async e => { const k = e.target.closest('button')?.dataset.k; if (!k || k === S.kind) return; if (S.pend) await drop(); S.kind = k; S.liv = shown()[0]; drawStrip(); drawSide(); showArt(); };
+$('only').checked = S.only; $('only').onchange = async e => { S.only = e.target.checked; localStorage.only = S.only ? '1' : '0'; if (!S.car) return; if (S.only && S.liv && !S.liv.offer.state && !inst(S.liv)) { if (S.pend) await drop(); S.liv = null; S.liv = shown()[0]; drawSide(); showArt(); } drawStrip(); };
 $('lines').onchange = e => { S.lines = e.target.checked; $('guide').hidden = !S.lines; viewer.guide(null, S.lines); };
 $('list').onkeydown = e => { const d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const a = [...$('list').querySelectorAll('.car')], n = a[a.findIndex(x => x._v === S.car) + d]; if (n) { n.click(); n.scrollIntoView({ block: 'nearest' }); } };
 $('strip').onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); const a = shown(); pickLiv(a[a.indexOf(S.liv) + d]); } };
@@ -177,8 +194,8 @@ async function boot(force = false) {
     while (!S.st.gameOk) await ask(t('needGame'), ['pickGame', 'film', () => pickDir('game', t('pickGame'))]);
     if (!S.st.vodkaOk && !localStorage.noVodka) await ask(t('needVodka'), ['pickVodka', 'film', () => pickDir('vodka', t('pickVodka'))], ['skip', 'quiet', () => { localStorage.noVodka = 1; return true; }]);
     const off = await listen('progress', e => { if (!steps.children.length) { msg.textContent = t('bootFirst'); steps.append(...[1, 2, 3, 4].map(i => el('li', { textContent: t('s' + i) }))); } [...steps.children].forEach((x, i) => x.className = i + 1 < e.payload ? 'done' : i + 1 === e.payload ? 'now' : ''); });
-    const c = await invoke('get_catalog', { force }); off(); S.cat = c.vehicles;
-    use = new Map(); for (const v of S.cat) for (const l of v.liveries) { const k = main(l); use.has(k) ? use.get(k).push(v) : use.set(k, [v]); }
+    const c = await invoke('get_catalog', { force }); off(); S.cat = c.vehicles; for (const v of S.cat) v.liveries = v.liveries.flatMap(spread).sort((a, b) => !a.diffuse - !b.diffuse || b.offer.state - a.offer.state);
+    use = new Map(); for (const v of S.cat) for (const l of v.liveries) { const k = main(l), u = use.get(k); if (!u) use.set(k, [v]); else if (u.at(-1) !== v) u.push(v); }
     viewer ??= new Viewer($('gl')); setPaint(localStorage.paint || S.color); setView(S.view); drawCars(); $('boot').hidden = true;
     const first = S.cat.find(v => v.liveries.some(inst)) || S.cat.find(v => v.id === 'elegy') || S.cat[0]; await pickCar(first, first.liveries.find(inst)); $('list').querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'center' });
   } catch (e) { console.error(e); msg.textContent = errText(e); act.replaceChildren(el('button', { className: 'film', textContent: t('retry'), onclick: () => boot(force) }), el('button', { textContent: t('pickGame'), onclick: guard(async () => { if (await pickDir('game', t('pickGame'))) boot(force); }) })); }

@@ -9,14 +9,29 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Name { pub en: String, pub fr: String }
 
 /// One image (or one recolourable design) with every menu entry that uses it.
 #[derive(Serialize, Deserialize, Clone)]
-pub struct Livery { pub diffuse: String, pub mask: String, pub names: Vec<Name>, pub entries: usize }
+pub struct Livery { pub diffuse: String, pub mask: String, pub names: Vec<Name>, pub entries: usize, pub offer: Offer, pub looks: Vec<Look> }
+
+/// Whether the game sells it. state: 0 = no workshop offers it, 1 = has to be unlocked, 2 = offered from the start.
+/// shops: numbers of the workshop kinds that offer it.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq)]
+pub struct Offer { pub state: u8, pub shops: Vec<u8> }
+impl Offer {
+    fn add(&mut self, o: &Offer) {
+        self.state = self.state.max(o.state);
+        self.shops.extend(&o.shops); self.shops.sort(); self.shops.dedup();
+    }
+}
+
+/// One menu entry of a recolourable design: the same mask with its own starting colours.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Look { pub names: Vec<Name>, pub offer: Offer, pub colors: String }
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Vehicle { pub id: String, pub name: Name, pub archive: Option<String>, pub liveries: Vec<Livery> }
@@ -87,19 +102,55 @@ pub fn signature(game: &Path) -> String {
 fn hex(s: &str) -> u32 { u32::from_str_radix(s, 16).unwrap_or(0) }
 
 #[derive(Default)]
-struct Part { liveries: Vec<(u64, u64, u32)>, ids: HashSet<u64>, features: Vec<(u32, u32)>, mods: Vec<(u32, Vec<u32>)> }
+struct Part { liveries: Vec<(u64, u64, u32, Option<Slots>)>, ids: HashSet<u64>, features: Vec<(u32, u32)>, mods: Vec<(u32, u64, Vec<u32>)>, colors: Vec<(u32, u32)> }
 
-fn parse_metadata(t: &str) -> Option<Part> {
+/// Colours of a design. A mask has 16 zones; slot z is what lies under zone z and slot 16+z what lies over it.
+/// Each slot has up to three tones, picked by the green channel (middle, dark, bright).
+struct Slots { tones: [Vec<u32>; 3], car: u32, blend: u32, multi: u32 }
+const UNSET: u32 = 0x9872324C;
+
+fn parse_slots(b: &str) -> Slots {
+    let bits = |k: &str| b.find(&format!("<{k} value=\"")).and_then(|a| b[a..].split('"').nth(1)?.parse().ok()).unwrap_or(0u32);
+    let list = |k: &str| -> Vec<u32> {
+        let Some(a) = b.find(&format!("<{k}>")) else { return vec![] };
+        let z = b[a..].find(&format!("</{k}>")).map_or(b.len(), |z| a + z);
+        b[a..z].split("<albedoPalette").skip(1).map(|x| x.strip_prefix('>').and_then(|x| x.split('<').next())
+            .map_or(UNSET, |x| x.strip_prefix("hash_").map_or_else(|| joaat(x), hex))).collect()
+    };
+    Slots { tones: [list("liveryMaterials"), list("hash_984CB76A"), list("hash_877C2010")], car: bits("hash_3B97F9DA"), blend: bits("hash_825BDF52"), multi: bits("hash_75C34D79") }
+}
+
+/// 32 slots joined by '.', each "main", or "main_dark_bright"; x = the car's own paint.
+fn colors(s: &Slots, table: &HashMap<u32, u32>) -> String {
+    let tone = |t: usize, i: usize| match s.tones[t].get(i) {
+        None | Some(&UNSET) => "x".to_string(),
+        Some(h) => table.get(h).map_or("808080".into(), |c| format!("{:02X}{:02X}{:02X}", c & 255, c >> 8 & 255, c >> 16 & 255)),
+    };
+    let slot = |i: usize| {
+        let main = if s.car >> i & 1 == 1 { "x".into() } else { tone(0, i) };
+        if s.multi >> i & 1 == 1 { format!("{main}_{}_{}", tone(1, i), tone(2, i)) } else { main }
+    };
+    // without blending the whole zone takes the colour that lies over it
+    (0..32).map(|i| slot(if i < 16 && s.blend >> (i + 16) & 1 == 0 { i + 16 } else { i })).collect::<Vec<_>>().join(".")
+}
+
+fn parse_metadata(t: &str, has: &impl Fn(u64) -> bool) -> Option<Part> {
+    if t.contains("\"hash_F1379639\"") {
+        let c = Regex::new(r#"<name>(?:hash_)?(\w+)</name>[^/]*/>\s*<albedoPage[^>]*>\s*<colour value="(\d+)""#).unwrap();
+        let raw = Regex::new(r"^[0-9A-F]{8}$").unwrap();
+        return Some(Part { colors: c.captures_iter(t).map(|c| (if raw.is_match(&c[1]) { hex(&c[1]) } else { joaat(&c[1]) }, c[2].parse::<u32>().unwrap_or(0))).collect(), ..Default::default() });
+    }
     let (liv, kit) = (t.contains("\"hash_B07176AB\""), t.contains("CVehicleModData") || t.contains("<hash_5EB5E655>"));
     if !liv && !kit { return None; }
     let mut p = Part::default();
     if liv {
         let num = Regex::new(r#"(\w+) value="(\d+)""#).unwrap();
         let name = Regex::new(r"<name>hash_(\w+)").unwrap();
-        for b in t.split("<Item type=\"hash_B07176AB\">").skip(1) {
-            let b = &b[..b.find("</hash_AF45AAEB>").unwrap_or(b.len().min(1500))];
+        for whole in t.split("<Item type=\"hash_B07176AB\">").skip(1) {
+            let b = &whole[..whole.find("</hash_AF45AAEB>").unwrap_or(whole.len().min(1500))];
             let get = |k: &str| num.captures_iter(b).find(|c| &c[1] == k).and_then(|c| c[2].parse().ok()).unwrap_or(0u64);
-            p.liveries.push((get("diffuseTexture"), get("hash_8AA8268C"), name.captures(b).map_or(0, |c| hex(&c[1]))));
+            let (d, m) = (get("diffuseTexture"), get("hash_8AA8268C"));
+            p.liveries.push((d, m, name.captures(b).map_or(0, |c| hex(&c[1])), (!has(d) && has(m)).then(|| parse_slots(whole))));
         }
         let big = Regex::new(r#"value="(\d{15,20})"|hash_([0-9A-F]{16})\b"#).unwrap();
         p.ids = big.captures_iter(t).filter_map(|c| c.get(1).map_or_else(|| u64::from_str_radix(&c[2], 16).ok(), |m| m.as_str().parse().ok())).collect();
@@ -111,7 +162,8 @@ fn parse_metadata(t: &str) -> Option<Part> {
         for b in t.split("<Item type=\"CVehicleModData\">").skip(1) {
             let (Some(i), Some(a)) = (item.captures(b), b.find("<features>")) else { continue };
             let z = b[a..].find("</features>").map_or(a, |z| a + z);
-            p.mods.push((hex(&i[1]), feat.captures_iter(&b[a..z]).map(|c| hex(&c[1])).collect()));
+            let at = b.find("<modShopAvailability>0x").and_then(|a| b[a + 23..].split('<').next()).and_then(|x| u64::from_str_radix(x, 16).ok()).unwrap_or(0);
+            p.mods.push((hex(&i[1]), at, feat.captures_iter(&b[a..z]).map(|c| hex(&c[1])).collect()));
         }
     }
     Some(p)
@@ -129,17 +181,30 @@ fn parse_labels(t: &str) -> HashMap<u32, Vec<u32>> {
     }).collect()
 }
 
+/// Items the game gives out, and whether that is without any condition.
+fn parse_awards(t: &str) -> HashMap<u32, bool> {
+    let mut m = HashMap::new();
+    for b in t.split("\n      <Key>").skip(1) {
+        let free = b.starts_with("hash_E3A29974<");
+        for x in b.split("\n            <Item>\n").skip(1) {
+            if let Some(i) = x.trim_start().strip_prefix("<hash_E9806307>hash_") { *m.entry(hex(&i[..i.find('<').unwrap_or(0)])).or_insert(false) |= free; }
+        }
+    }
+    m
+}
+
 fn walk(d: &Path, out: &mut Vec<PathBuf>) {
     for p in std::fs::read_dir(d).into_iter().flatten().flatten().map(|x| x.path()) { if p.is_dir() { walk(&p, out) } else { out.push(p) } }
 }
 
-pub fn build(tool: &Tool, has: impl Fn(u64) -> bool, tmp: &Path, step: impl Fn(usize) + Sync) -> Res<Catalog> {
+pub fn build(tool: &Tool, has: impl Fn(u64) -> bool + Sync, tmp: &Path, step: impl Fn(usize) + Sync) -> Res<Catalog> {
     std::fs::create_dir_all(tmp).map_err(e("temporary folder"))?;
     step(1);
     let lang = "data.rpf/data/lang";
     let jobs = [format!("{lang}/american_final/global"), format!("{lang}/french_final/global"),
         format!("{lang}/american_final/idb_vehiclemod"), format!("{lang}/french_final/idb_vehiclemod"),
-        "pack/story000/story000.rpf/data/itemdatabase/catalog_sp".into(), "packs.rpf/packs/base/data/vehicles/vehicle_metadata".into()];
+        "pack/story000/story000.rpf/data/itemdatabase/catalog_sp".into(), "packs.rpf/packs/base/data/vehicles/vehicle_metadata".into(),
+        "pack/story000/story000.rpf/data/itemdatabase/catalog_awards_sp".into()];
     let dirs = jobs.par_iter().enumerate().map(|(i, j)| tool.export(j, &tmp.join(i.to_string()))).collect::<Res<Vec<_>>>()?;
     step(2);
     let text = |i: usize| -> Res<HashMap<u32, String>> {
@@ -151,9 +216,12 @@ pub fn build(tool: &Tool, has: impl Fn(u64) -> bool, tmp: &Path, step: impl Fn(u
     walk(&dirs[4], &mut files);
     let labels = files.iter().filter_map(|f| std::fs::read_to_string(f).ok()).map(|t| parse_labels(&t)).max_by_key(|m| m.len()).unwrap_or_default();
     let mut files = Vec::new();
+    walk(&dirs[6], &mut files);
+    let awards = files.iter().filter_map(|f| std::fs::read_to_string(f).ok()).map(|t| parse_awards(&t)).max_by_key(|m| m.len()).unwrap_or_default();
+    let mut files = Vec::new();
     walk(&dirs[5], &mut files);
     files.sort();
-    let parts: Vec<Part> = files.par_iter().filter_map(|f| parse_metadata(&std::fs::read_to_string(f).ok()?)).collect();
+    let parts: Vec<Part> = files.par_iter().filter_map(|f| parse_metadata(&std::fs::read_to_string(f).ok()?, &has)).collect();
     step(3);
     // vehicle names and where their models are
     let list = tool.run(&["rpf9", "list", &tool.game.join("levels.rpf").to_string_lossy()])?;
@@ -186,9 +254,11 @@ pub fn build(tool: &Tool, has: impl Fn(u64) -> bool, tmp: &Path, step: impl Fn(u
     step(4);
     let mut feature: HashMap<u32, BTreeSet<u32>> = HashMap::new();
     let mut items: HashMap<u32, BTreeSet<u32>> = HashMap::new();
+    let mut shops: HashMap<u32, u64> = HashMap::new();
+    let table: HashMap<u32, u32> = parts.iter().flat_map(|p| p.colors.iter().copied()).collect();
     for p in &parts {
         for (l, f) in &p.features { feature.entry(*l).or_default().insert(*f); }
-        for (i, fs) in &p.mods { for f in fs { items.entry(*f).or_default().insert(*i); } }
+        for (i, at, fs) in &p.mods { *shops.entry(*i).or_default() |= at; for f in fs { items.entry(*f).or_default().insert(*i); } }
     }
     let names_of = |l: u32| -> BTreeMap<String, String> {
         feature.get(&l).into_iter().flatten().flat_map(|f| items.get(f).into_iter().flatten()).filter_map(|i| {
@@ -196,20 +266,36 @@ pub fn build(tool: &Tool, has: impl Fn(u64) -> bool, tmp: &Path, step: impl Fn(u
             Some((men[k].clone(), mfr.get(k).unwrap_or(&men[k]).clone()))
         }).collect()
     };
+    let offer_of = |l: u32| -> Offer {
+        let mut o = Offer::default();
+        for i in feature.get(&l).into_iter().flatten().flat_map(|f| items.get(f).into_iter().flatten()) {
+            let at = shops.get(i).copied().unwrap_or(0);
+            if let (true, Some(free)) = (at != 0, awards.get(i)) { o.add(&Offer { state: 1 + *free as u8, shops: (0..64).filter(|b| at >> b & 1 == 1).collect() }); }
+        }
+        o
+    };
     let mut cars: BTreeMap<String, Vec<Livery>> = BTreeMap::new();
     for p in parts.iter().filter(|p| !p.liveries.is_empty()) {
         let mut set: Vec<Livery> = Vec::new();
-        for &(d, m, l) in &p.liveries {
+        for (d, m, l, slots) in &p.liveries {
+            let (d, m, l) = (*d, *m, *l);
             let (d, m) = (if has(d) { d } else { 0 }, if has(m) { m } else { 0 });
             if d == 0 && m == 0 { continue; }
             let (d, m) = (if d == 0 { String::new() } else { format!("{d:016X}") }, if m == 0 { String::new() } else { format!("{m:016X}") });
             let at = set.iter().position(|x| x.diffuse == d && x.mask == m).unwrap_or_else(|| {
-                set.push(Livery { diffuse: d, mask: m, names: vec![], entries: 0 }); set.len() - 1 });
+                set.push(Livery { diffuse: d, mask: m, names: vec![], entries: 0, offer: Offer::default(), looks: vec![] }); set.len() - 1 });
             set[at].entries += 1;
+            let offer = offer_of(l);
+            set[at].offer.add(&offer);
+            if let Some(s) = slots {
+                let (names, colors) = (names_of(l).into_iter().map(|(en, fr)| Name { en, fr }).collect::<Vec<_>>(), colors(s, &table));
+                let same = |x: &Look| x.colors == colors && (names.is_empty() || x.names.iter().any(|n| n.en == names[0].en));
+                match set[at].looks.iter_mut().find(|x| same(x)) { Some(x) => x.offer.add(&offer), None => set[at].looks.push(Look { names, offer, colors }) }
+            }
             for (en, fr) in names_of(l) { if !set[at].names.iter().any(|n| n.en == en) { set[at].names.push(Name { en, fr }); } }
         }
         if set.is_empty() { continue; }
-        for s in &mut set { s.names.sort_by(|a, b| a.en.cmp(&b.en)); }
+        for s in &mut set { s.looks.sort_by_key(|l| (l.names.is_empty(), l.names.first().map(|n| n.en.clone()))); s.names.sort_by(|a, b| a.en.cmp(&b.en)); }
         let mut who: Vec<String> = p.ids.iter().filter_map(|i| ids.get(i).cloned()).collect();
         who.sort();
         // a model whose name nobody knows yet still groups its liveries
@@ -264,6 +350,15 @@ mod game_tests {
         let csi = el.liveries.iter().find(|x| x.diffuse == "1E943E9494843FD3").unwrap();
         println!("{} / {:?}", el.name.en, csi.names.iter().map(|n| &n.fr).collect::<Vec<_>>());
         assert_eq!(csi.names.len(), 2);
+        // Elegy: two anime entries on sale, one design to unlock, some never offered
+        assert_eq!(csi.offer.state, 2);
+        let looks: Vec<&Look> = el.liveries.iter().flat_map(|l| &l.looks).collect();
+        for k in &looks { println!("  {} {:?} {:?} {}", k.offer.state, k.offer.shops, k.names.iter().map(|n| &n.fr).collect::<Vec<_>>(), k.colors); }
+        assert_eq!(looks.iter().filter(|k| k.offer.state == 1).map(|k| k.names[0].fr.contains("Venturas")).collect::<Vec<_>>(), [true]);
+        assert!(looks.iter().any(|k| k.offer.state == 0));
+        let n = |s: u8| l.iter().filter(|x| x.offer.state == s).count();
+        println!("offered {}, to unlock {}, never offered {}; looks {}, unknown colours {}", n(2), n(1), n(0), l.iter().map(|x| x.looks.len()).sum::<usize>(),
+            l.iter().flat_map(|x| &x.looks).filter(|k| k.colors.contains("808080")).count());
         std::fs::write(std::env::temp_dir().join("ls_catalog.json"), serde_json::to_vec(&c).unwrap()).unwrap();
         let names = std::env::temp_dir().join("ls_names"); std::fs::create_dir_all(&names).unwrap();
         let with: Vec<&Vehicle> = c.vehicles.iter().filter(|v| v.archive.is_some()).collect();

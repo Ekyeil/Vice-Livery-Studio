@@ -18,7 +18,9 @@ The same two liveries in the app:
 ## What it does
 
 - **Catalogue**: more than 200 vehicles and about 1,340 livery images, most with the names shown in the game. Search by car or by livery.
+- **What the game offers**: each livery says whether a workshop sells it, whether it has to be unlocked, or whether it is only in the game files. One checkbox hides the last kind.
 - **Preview**: see a livery on the 3D car or as a flat image, with the outline and name of each panel.
+- **Recolourable designs**: shown with their starting colours, which you can change in the preview to try ideas.
 - **Extract**: save any livery as a PNG, plus a `_guide.png` with the panel outlines to use as a layer.
 - **Replace**: pick your PNG or drop it on the window, check it on the car, then install it. Save your file again and the preview updates.
 - **Restore**: one button brings the original back.
@@ -26,6 +28,8 @@ The same two liveries in the app:
 The interface is in English and French.
 
 ![The flat image with panel outlines](docs/flat-outlines.png)
+
+![A recolourable design with its starting colours](docs/design-colours.png)
 
 ## You need
 
@@ -53,7 +57,8 @@ Images are 2048 × 2048. Transparent areas show the car's paint.
 ## Good to know
 
 - Everything goes to `VODKA\mods\textures\livery_studio`. If another mod already replaces the same image, its file is renamed to `.off`, not deleted.
-- **Recolourable designs** get their colours from the game, so the preview colours are only examples. Replacing one has not been tried in the game yet.
+- What is offered, the likely workshop and the design colours are worked out from the game files. They have not all been checked in the game.
+- The PNG of a **recolourable design** holds zones and shapes, not a picture. To put your own art on a car, replace a livery instead. Replacing a design has not been tried in the game yet.
 - A few vehicles are not identified yet and only have the flat image.
 - A game update can change the files this app reads.
 

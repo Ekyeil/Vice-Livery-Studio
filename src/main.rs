@@ -64,16 +64,16 @@ impl App {
         self.lib()?.stock(k, level).map(Some)
     }
     /// What the player sees: the colour image, with the mask as transparency (transparent = car paint).
-    fn art(&self, d: &str, m: &str, level: usize, stock: bool) -> Res<Rgba> {
+    fn art(&self, d: &str, m: &str, colors: &str, level: usize, stock: bool) -> Res<Rgba> {
         // zone numbers cannot be averaged: colour a design at full size, then shrink it
         if u64::from_str_radix(d, 16).is_err() && level > 0 {
-            let mut im = self.art(d, m, 0, stock)?;
+            let mut im = self.art(d, m, colors, 0, stock)?;
             for _ in 0..level { im = tex::halve(&im, true); }
             return Ok(im);
         }
         let mask = self.layer(m, level, stock)?;
         let Some(mut im) = self.layer(d, level, stock)? else {
-            return Ok(design(mask.ok_or("this livery has no image")?));
+            return Ok(design(mask.ok_or("this livery has no image")?, colors));
         };
         for (i, p) in im.px.chunks_exact_mut(4).enumerate() {
             p[3] = mask.as_ref().and_then(|k| k.px.get(i * 4)).map_or(255, |r| (r.saturating_sub(128) as u32 * 2 + 1).min(255) as u8);
@@ -83,19 +83,56 @@ impl App {
     }
 }
 
-/// A recolourable design as a picture. Blue holds a zone number (steps of 16, zone 0 = car paint) and red/green
-/// hold shapes; the game picks the colours, so each zone simply gets its own here.
-fn design(mut k: Rgba) -> Rgba {
-    const ZONES: [[u8; 3]; 16] = [[236, 233, 224], [240, 128, 92], [94, 178, 214], [244, 200, 92], [142, 116, 206], [120, 196, 130], [214, 92, 128], [74, 118, 190],
-        [226, 160, 200], [150, 210, 200], [176, 132, 92], [200, 214, 110], [100, 100, 116], [170, 176, 230], [208, 84, 60], [60, 140, 130]];
-    for p in k.px.chunks_exact_mut(4) {
-        let zone = (p[2] / 16) as usize;
-        let shape = p[0].max(p[1]);
-        let a = if zone > 0 { 255 } else if shape < 140 { 0 } else { ((shape - 128) as u32 * 2 + 1).min(255) as u8 };
-        let c = ZONES[zone];
-        p.copy_from_slice(&[c[0], c[1], c[2], a]);
-    }
+type Tone = Option<[f32; 3]>;
+/// Colours of a design, as written by the catalogue (see `catalog::colors`) and edited in the interface.
+fn read_colors(s: &str) -> Vec<Vec<Tone>> {
+    let one = |t: &str| u32::from_str_radix(t, 16).ok().filter(|_| t.len() == 6).map(|c| [(c >> 16 & 255) as f32, (c >> 8 & 255) as f32, (c & 255) as f32]);
+    let mut v: Vec<Vec<Tone>> = s.split('.').map(|x| x.split('_').map(one).collect()).collect();
+    v.resize(32, vec![None]);
+    v
+}
+/// Colour and opacity between two tones; none = the car's paint, seen through.
+fn mix(a: ([f32; 3], f32), b: ([f32; 3], f32), t: f32) -> ([f32; 3], f32) {
+    let o = a.1 + (b.1 - a.1) * t;
+    if o <= 0.0 { return ([0.0; 3], 0.0); }
+    (std::array::from_fn(|i| (a.0[i] * a.1 * (1.0 - t) + b.0[i] * b.1 * t) / o), o)
+}
+/// A recolourable design as a picture. Blue holds the zone (steps of 16), red goes from what lies under the zone (128)
+/// to what lies over it (255), green picks the tone (0 dark, 128 main, 255 bright).
+fn design(mut k: Rgba, colors: &str) -> Rgba {
+    use rayon::prelude::*;
+    let c = read_colors(colors);
+    let full = |t: Tone| t.map_or(([0.0; 3], 0.0), |c| (c, 1.0));
+    // every zone and green value once, then only red is left to blend
+    let table: Vec<([f32; 3], f32)> = (0..32 * 256).map(|i| {
+        let (s, g) = (&c[i / 256], (i % 256) as f32);
+        if s.len() < 3 { full(s[0]) } else if g < 128.0 { mix(full(s[0]), full(s[1]), (128.0 - g) / 128.0) } else { mix(full(s[0]), full(s[2]), (g - 128.0) / 127.0) }
+    }).collect();
+    k.px.par_chunks_exact_mut(4).for_each(|p| {
+        let (z, g) = ((p[2] / 16) as usize, p[1] as usize);
+        let (x, a) = mix(table[z * 256 + g], table[(z + 16) * 256 + g], p[0].saturating_sub(128) as f32 / 127.0);
+        p.copy_from_slice(&[x[0].round() as u8, x[1].round() as u8, x[2].round() as u8, (a * 255.0).round() as u8]);
+    });
     k
+}
+/// The colours a design really shows, largest area first, with their share of the sheet.
+fn shown(k: &Rgba, colors: &str) -> Vec<(String, f64)> {
+    let c: Vec<Vec<&str>> = colors.split('.').map(|x| x.split('_').collect()).collect();
+    let mut n = std::collections::HashMap::<&str, usize>::new();
+    let mut all = 0;
+    for p in k.px.chunks_exact(4).step_by(3) {
+        all += 1;
+        let Some(s) = c.get((p[2] / 16) as usize + if p[0] > 191 { 16 } else { 0 }) else { continue };
+        let t = if s.len() < 3 { 0 } else if p[1] < 64 { 1 } else if p[1] > 191 { 2 } else { 0 };
+        if s[t] != "x" { *n.entry(s[t]).or_default() += 1; }
+    }
+    let mut v: Vec<(String, f64)> = n.into_iter().map(|(k, n)| (k.to_string(), n as f64 / all as f64)).filter(|x| x.1 > 0.0002).collect();
+    v.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    v
+}
+#[tauri::command(async)]
+fn design_colors(app: State<App>, m: String, colors: String) -> Res<Vec<(String, f64)>> {
+    Ok(shown(&app.layer(&m, 0, true)?.ok_or("this livery has no image")?, &colors))
 }
 
 fn png(im: &Rgba) -> Res<Vec<u8>> {
@@ -353,7 +390,7 @@ fn extract(app: State<App>, d: String, m: String, car: String, name: String, sto
     let out = app.s.lock().unwrap().settings.out.clone();
     let dir = Path::new(&out).join(clean(&car));
     std::fs::create_dir_all(&dir).map_err(e("export folder"))?;
-    let im = if d.is_empty() { app.layer(&m, 0, stock)?.ok_or("this livery has no image")? } else { app.art(&d, &m, 0, stock)? };
+    let im = if d.is_empty() { app.layer(&m, 0, stock)?.ok_or("this livery has no image")? } else { app.art(&d, &m, "", 0, stock)? };
     // never overwrite an image the player may have painted on
     let mut to = dir.join(format!("{}.png", clean(&name)));
     let mut n = 1;
@@ -384,11 +421,11 @@ fn serve(app: &App, path: &str) -> Res<Vec<u8>> {
     let p: Vec<&str> = path.trim_matches('/').split('/').collect();
     let level = |i: usize| p.get(i).and_then(|x| x.parse().ok()).unwrap_or(0usize);
     match p.first().copied() {
-        Some("art") if p.len() == 5 => png(&app.art(p[1], p[2], level(3), p[4] == "stock")?),
+        Some("art") if p.len() == 6 => png(&app.art(p[1], p[2], p[5], level(3), p[4] == "stock")?),
         Some("pending") => {
             let q = app.s.lock().unwrap().pending.clone().ok_or("nothing")?;
             let mut im = q.image.clone();
-            if q.d.is_empty() { im = design(im); }
+            if q.d.is_empty() { im = design(im, p.get(1).copied().unwrap_or("")); }
             else if q.m.is_empty() { im.px.chunks_exact_mut(4).for_each(|p| p[3] = 255); }
             png(&im)
         }
@@ -424,7 +461,7 @@ fn main() {
                 });
             });
         })
-        .invoke_handler(tauri::generate_handler![start, set_setting, get_catalog, model, load_image, refresh_pending, cancel_pending, install, restore, extract, save_guide, reveal, rescan])
+        .invoke_handler(tauri::generate_handler![start, set_setting, get_catalog, design_colors, model, load_image, refresh_pending, cancel_pending, install, restore, extract, save_guide, reveal, rescan])
         .run(tauri::generate_context!())
         .expect("could not start the window");
 }
@@ -443,6 +480,16 @@ mod tests {
         assert_eq!(super::work_folder(Path::new(r"D:\Games\GTA\GTA"), &c).unwrap(), c[1]);
         assert_eq!(super::work_folder(Path::new(r"C:\GTA"), &c).unwrap(), c[0]);
         assert!(super::work_folder(Path::new(r"C:\GTA"), &c[1..]).is_err());
+    }
+    #[test]
+    fn design_uses_zones_red_and_green() {
+        // zone 0 = car paint, zone 1 = white over red with dark/bright tones, zone 2 = blue
+        let mut v = vec!["x"; 32]; v[1] = "FF0000"; v[17] = "FFFFFF_000000_00FF00"; v[2] = "0000FF"; v[18] = "0000FF";
+        let c = v.join(".");
+        let px = vec![128, 128, 8, 255, 128, 128, 24, 255, 255, 128, 24, 255, 255, 0, 24, 255, 255, 255, 24, 255, 200, 9, 40, 255];
+        let im = super::Rgba { w: 6, h: 1, px };
+        assert_eq!(super::design(im.clone(), &c).px, [0, 0, 0, 0, 255, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255]);
+        assert_eq!(super::design(im, "").px, [0; 24]);
     }
     /// Prints what is found on this computer.
     #[test]
