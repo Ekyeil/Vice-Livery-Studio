@@ -2,6 +2,10 @@
 
 Browse, extract and replace the vehicle liveries of GTA VI, without touching the game files.
 
+![Two cars with custom liveries in the game](docs/in-game.jpg)
+
+*Two custom liveries in the game.*
+
 ![A car with its livery in the 3D preview](docs/preview-3d.png)
 
 ## What it does
