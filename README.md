@@ -11,10 +11,7 @@ The same two liveries in the app:
 | ’90 Elegy | Sultan |
 | --- | --- |
 | ![The Elegy livery as a flat image in the app](docs/livery-elegy.png) | ![The Sultan livery as a flat image in the app](docs/livery-sultan.png) |
-
-And the Sultan in the 3D preview, before starting the game:
-
-![The Sultan livery on the car in the 3D preview](docs/livery-sultan-3d.png)
+| ![The Elegy livery on the car in the 3D preview](docs/livery-elegy-3d.png) | ![The Sultan livery on the car in the 3D preview](docs/livery-sultan-3d.png) |
 
 ![A car with its livery in the 3D preview](docs/preview-3d.png)
 
