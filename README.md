@@ -56,9 +56,13 @@ Images are 2048 × 2048. Transparent areas show the car's paint.
 
 ## Standard Edition and workshop access
 
-In **Folders and language**, select **Standard** and expand **Workshop access**. Match the numbers shown beside the livery to the shops you can visit. Regular workshop types are initially inferred as Standard. Special liveries (#40), mystery paint (#41) and unidentified shops start as unknown. Mark a confirmed exclusive shop **Ultimate only**. The filter hides entries offered exclusively by those shops and keeps unknown or installed entries visible.
+Studio defaults to **Standard**. One-Eyed Willie's Auto Shop sells Mystery Paint Job (#41) exclusively in Ultimate Edition. Standard mode blocks direct installation on that slot. Offers that also have a regular shop remain available. In **Folders and language**, choose **All editions** for direct installation on Ultimate, or expand **Workshop access** to classify other shops. Special liveries (#40) and unidentified shops start as unknown.
 
-Turn the filter off to select an exclusive image. Under **Copy to a Standard slot**, choose a destination on the same car. Studio checks size, writable formats and paint mask compatibility, excludes the source texture keys and flags shared textures and unlock requirements. **Extract original and preview** saves a stock PNG and opens it on the destination. Install, restart and equip the destination name in the game. Use **Put the original back** on the destination to remove the replacement. Any earlier replacement on the source can be restored separately.
+1. Turn off **Hide unavailable liveries** and select Mystery Paint Job. Open your own PNG or choose the existing replacement or stock image.
+2. Under **Copy to a Standard slot**, choose a destination on the same vehicle. Review the target name, shared textures and unlock requirements.
+3. Preview, then install. Restart the game and equip the **destination** livery. You can restore the destination independently and remove an earlier Mystery replacement from its own slot.
+
+Studio prefers a compatible writable image slot. When only recolourable designs are available, it can approximate Mystery artwork with a design's colour zones. Expect fewer colours and less detail. One-colour designs use the car paint for contrast. Check the preview before installing. Other designs sharing the mask also change. Unidentified vehicle groups cannot be matched safely.
 
 ## Good to know
 

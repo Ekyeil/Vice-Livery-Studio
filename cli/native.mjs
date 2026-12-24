@@ -29,6 +29,7 @@ export function native(action, options, input, stage) {
     const mesh = path.join(dir,'model.bin');
     if (fs.existsSync(mesh)) reply.model = geometry(fs.readFileSync(mesh));
     if (action === 'extract') reply.stock = fs.readFileSync(path.join(dir,'stock.png'));
+    if (action === 'convert') return fs.readFileSync(path.join(dir,'zones.png'));
     if (action === 'colorize') return readPNG(path.join(dir,'art.png'));
     if (action === 'build') {
       for (const file of fs.readdirSync(dir)) {

@@ -1,13 +1,14 @@
 import { Viewer, parse, drawGuide } from './viewer.js';
 import { T, language, displayName, chineseError } from './i18n.js';
-import { availability, destinations, sharedKeys, shopType } from './shops.mjs';
+import { availability, destinations, sharedKeys, shopType, mysteryShop, colorCount } from './shops.mjs';
 const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event, { open } = window.__TAURI__.dialog;
 const $ = s => document.getElementById(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k.filter(x => x != null && x !== false)); return e; };
 const S = { st: null, cat: [], q: '', scope: 'all', car: null, kind: 'color', liv: null, view: '3d', lines: false, pend: null, model: null, rev: 1, color: '#9aa3a6', hold: false, only: localStorage.only === '1' };
 const shops = JSON.parse(localStorage.workshopEditions || '{}');
-const standard = () => localStorage.edition === 'standard';
+const standard = () => localStorage.edition !== 'allEditions';
 const access = l => availability(l.offer, shops);
-const gated = l => standard() && access(l) === 'ultimate';
+const exclusive = l => access(l) === 'ultimate';
+const gated = l => standard() && exclusive(l);
 const offered = l => l.offer.state > 0 && !gated(l);
 const shopName = bit => (L.shops[bit] || t('unknownShop')) + ' (#' + bit + ')';
 let L = T.en, lang = 'en', viewer, use = new Map(), token = 0;
@@ -82,7 +83,7 @@ function drawStrip() {
   select($('kind'), 'k', S.kind); const all = S.car.liveries.filter(kept), c = all.filter(l => l.diffuse).length; label('kind', 'color', c); label('kind', 'pattern', all.length - c);
   const box = $('strip'), keep = box.scrollLeft;
   box.replaceChildren(...shown().map(l => { const img = el('img', { alt: '' }); img.dataset.src = url(l, 3); eye.observe(img);
-    const pic = el('div', { className: 'pic' }, img, inst(l) && el('span', { className: 'tag', textContent: t('mod').replace(/s$/, '') }), (gated(l) || l.offer.state < 2) && el('span', { className: 'offer', textContent: t(gated(l) ? 'ultimateOnly' : 'tag' + l.offer.state) }));
+    const pic = el('div', { className: 'pic' }, img, inst(l) && el('span', { className: 'tag', textContent: t('mod').replace(/s$/, '') }), (exclusive(l) || l.offer.state < 2) && el('span', { className: 'offer', textContent: t(exclusive(l) ? 'ultimateOnly' : 'tag' + l.offer.state) }));
     const e = el('div', { className: 'liv' + (offered(l) ? '' : ' off'), title: livTitle(l), onclick: () => pickLiv(l) }, pic, el('p', { textContent: livTitle(l) })); e._l = l; e.setAttribute('role', 'option'); e.setAttribute('aria-selected', l === S.liv); return e; }));
   if (!shown().length) box.append(el('p', { className: 'none', textContent: t('noLiv') }));
   box.scrollLeft = keep; box.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -116,14 +117,16 @@ function drawSide() {
     if (p.clear > .001 && l.diffuse) k.push(el('p', { textContent: t(l.mask ? 'clear' : 'clearNo') }));
     const hold = btn('hold', 'hold', null), set = h => () => { if (S.hold !== h) { S.hold = h; showArt(); } };
     hold.onpointerdown = e => { hold.setPointerCapture(e.pointerId); set(true)(); }; hold.onpointerup = hold.onpointercancel = hold.onblur = set(false); hold.onkeydown = e => { if (e.key === ' ' && !e.repeat) set(true)(); }; hold.onkeyup = set(false);
-    acts.append(btn('install', 'cut', install, !S.st.vodkaOk), hold, btn('cancel', 'quiet', drop)); k.push(acts);
+    if (!gated(l)) acts.append(btn('install', 'cut', install, !S.st.vodkaOk));
+    acts.append(hold, btn('cancel', 'quiet', drop));
+    k.push(acts);
     if (!S.st.vodkaOk) k.push(el('p', { className: 'warn', textContent: t('noVodka') }));
-    k.push(el('p', { textContent: t('live') }));
+    if (!gated(l)) k.push(el('p', { textContent: t('live') }));
   } else {
     k.push(el('p', { className: 'state' + (i ? ' on' : ''), textContent: t(i ? (i.own ? 'yours' : 'other') : 'orig'), title: i ? i.path : '' }));
     acts.append(btn('extract', 'film', () => extract(false)), btn('replace', 'film', choose)); if (i) acts.append(btn('extractOrig', '', () => extract(true)), btn('restore', '', restore)); k.push(acts);
   }
-  if (l.colors) k.push(el('hr'), el('h3', { textContent: t('zones') }), drawZones(l), el('p', { textContent: t('zonesNote') }), el('p', { className: 'warn', textContent: t('patNote') }));
+  if (l.colors && !p?.source) k.push(el('hr'), el('h3', { textContent: t('zones') }), drawZones(l), el('p', { textContent: t('zonesNote') }), el('p', { className: 'warn', textContent: t('patNote') }));
   k.push(el('hr'));
   if (gated(l)) {
     k.push(el('h3', { textContent: t('ultimateOnly') }), el('p', { className: 'warn', textContent: t('unreachable') }));
@@ -132,7 +135,7 @@ function drawSide() {
     if (access(l) === 'unknown') k.push(el('p', { className: 'warn', textContent: t('unknownEdition') }));
   }
   if (l.offer.shops.length) k.push(el('p', { textContent: t('shop', { s: l.offer.shops.map(shopName).join(', ') }) }));
-  if (!p && l.diffuse) {
+  if ((!p || gated(l)) && l.diffuse) {
     const options = redirectOptions(l);
     if (options) k.push(options);
   }
@@ -161,6 +164,7 @@ let rt; function recolor(l) { clearTimeout(rt); rt = setTimeout(() => { if (l !=
 function destinationNote(target) {
   const shared = sharedKeys(S.cat, target);
   const notes = [target.offer.shops.map(shopName).join(', ')];
+  if (target.colors) notes.push(t('limitedPalette', { n: colorCount(target) }));
   if (target.offer.state === 1) notes.push(t('offer1'));
   if (inst(target)) notes.push(t('alreadyModified'));
   if (shared.length) notes.push(t('sharedWarning', { keys: shared.join(', ') }));
@@ -174,32 +178,50 @@ function redirectOptions(source) {
   }
   const details = el('details', { className: 'redirect', open: gated(source) });
   const picker = el('select', { ariaLabel: t('destination') }, ...targets.map(l =>
-    el('option', { textContent: livTitle(l) + ' · ' + l.diffuse.slice(-6) })));
+    el('option', { textContent: livTitle(l) + ' · ' + main(l).slice(-6) })));
   const note = el('div');
   picker.onchange = () => note.replaceChildren(destinationNote(targets[picker.selectedIndex]));
   picker.onchange();
-  details.append(el('summary', { textContent: t('destination') }), picker, note,
-    el('button', { textContent: t('previewOn'), onclick: () => redirect(source, targets[picker.selectedIndex]) }));
+  details.append(el('summary', { textContent: t('destination') }), picker, note);
+  const action = (key, stock) => el('button', {
+    textContent: t(key), onclick: () => redirect(source, targets[picker.selectedIndex], stock)
+  });
+  if (S.pend) details.append(action('movePreview', false));
+  else {
+    if (inst(source)) details.append(action('moveInstalled', false));
+    details.append(action('previewOn', true));
+  }
   return details;
 }
 
-const redirect = guard(async (source, target) => {
-  const car = S.car;
-  if (S.liv !== source || S.pend || !target || S.redirecting) return;
-  S.redirecting = true;
+const withSelection = async f => {
+  if (S.busy) return;
+  S.busy = true;
   document.body.inert = true;
   try {
-    const path = await invoke('extract', { d: source.diffuse, m: source.mask, car: carName(car), name: livTitle(source), stock: true });
-    const info = await invoke('load_image', { path, d: target.diffuse, m: target.mask });
-    S.liv = target;
-    S.pend = { ...info, source, n: Date.now() };
-    drawStrip(); drawSide(); showArt();
-    $('side').scrollTop = 0;
+    await f();
   } finally {
     document.body.inert = false;
-    S.redirecting = false;
+    S.busy = false;
   }
-});
+};
+const redirect = guard((source, target, stock) => withSelection(async () => {
+  const car = S.car;
+  if (S.liv !== source || !target) return;
+  const path = S.pend?.path || await invoke('extract', {
+    d: source.diffuse, m: source.mask, car: carName(car), name: livTitle(source), stock
+  });
+  const info = await invoke('load_image', {
+    path, d: target.diffuse, m: target.mask, palette: target.colors || null
+  });
+  if (target.colors) target.edit = {};
+  S.kind = target.diffuse ? 'color' : 'pattern';
+  S.liv = target;
+  S.hold = false;
+  S.pend = { ...info, path, source, n: Date.now() };
+  drawStrip(); drawSide(); showArt();
+  $('side').scrollTop = 0;
+}));
 
 const extract = guard(async stock => {
   const l = S.liv, f = await invoke('extract', { d: l.diffuse, m: l.mask, car: carName(S.car), name: livTitle(l) + (stock && inst(l) ? ' (' + t('originalSuffix') + ')' : ''), stock });
@@ -207,13 +229,31 @@ const extract = guard(async stock => {
   toast(t('extracted', { f: f.split('\\').pop() }), false, [t('open'), () => invoke('reveal', { path: f })]);
 });
 const choose = guard(async () => { const f = await open({ multiple: false, filters: [{ name: t('imgs'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tga'] }] }); if (f) await load(f); });
-const load = guard(async path => { if (!S.liv) return; const l = S.liv, p = await invoke('load_image', { path, d: l.diffuse, m: l.mask }); S.pend = { ...p, n: Date.now() }; drawSide(); showArt(); });
+const load = guard(path => withSelection(async () => {
+  const l = S.liv, source = S.pend?.source;
+  if (!l) return;
+  const info = await invoke('load_image', {
+    path, d: l.diffuse, m: l.mask, palette: source && l.colors ? l.colors : null
+  });
+  S.pend = { ...info, path, source, n: Date.now() };
+  drawSide();
+  showArt();
+  $('side').scrollTop = 0;
+}));
 async function drop() { S.pend = null; S.hold = false; await invoke('cancel_pending'); if (S.liv && !kept(S.liv)) { S.liv = shown()[0]; drawStrip(); } drawSide(); showArt(); }
 const changed = st => { S.st = st; S.rev = Date.now(); drawCars(); drawStrip(); drawSide(); showArt(); };
-const busyBtn = async f => { const b = $('side').querySelectorAll('.acts button'); b.forEach(x => x.disabled = true); try { await f(); } catch (e) { drawSide(); throw e; } };
-const install = guard(() => busyBtn(async () => { const st = await invoke('install'); S.pend = null; S.hold = false; changed(st); toast(t('installed')); }));
-const restore = guard(() => busyBtn(async () => { const l = S.liv; changed(await invoke('restore', { d: l.diffuse, m: l.mask })); toast(t('restored')); }));
-setInterval(async () => { if (!S.pend || S.hold) return; try { const p = await invoke('refresh_pending'); if (p && S.pend) { S.pend = { ...p, source: S.pend.source, n: Date.now() }; drawSide(); showArt(); } } catch { /* the editor is still writing */ } }, 1000);
+const install = guard(() => withSelection(async () => {
+  const l = S.liv;
+  if (!l || gated(l)) throw 'err_edition';
+  const message = S.pend.source ? t('equip', { name: livTitle(l) }) : t('installed');
+  const st = await invoke('install', { vehicle: S.car.id, d: l.diffuse, m: l.mask, standard: standard() });
+  S.pend = null;
+  S.hold = false;
+  changed(st);
+  toast(message);
+}));
+const restore = guard(() => withSelection(async () => { const l = S.liv; changed(await invoke('restore', { d: l.diffuse, m: l.mask })); toast(t('restored')); }));
+setInterval(async () => { const before = S.pend; if (!before || S.hold || S.busy) return; try { const p = await invoke('refresh_pending'); if (p && S.pend === before) { S.pend = { ...before, ...p, n: Date.now() }; drawSide(); showArt(); } } catch { /* the editor is still writing */ } }, 1000);
 
 // ---- flat sheet: pan and zoom
 const F = { x: 0, y: 0, k: .3 }, place = () => $('sheet').style.transform = `translate(${F.x}px,${F.y}px) scale(${F.k})`;
@@ -235,7 +275,7 @@ $('list').onkeydown = e => { const d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if 
 $('strip').onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); const a = shown(); pickLiv(a[a.indexOf(S.liv) + d]); } };
 $('strip').onwheel = e => { if (!e.deltaX) $('strip').scrollLeft += e.deltaY; };
 addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'f') { e.preventDefault(); $('q').select(); } }); addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
-listen('tauri://drag-enter', () => $('drop').hidden = !S.liv); listen('tauri://drag-leave', () => $('drop').hidden = true); listen('tauri://drag-drop', e => { $('drop').hidden = true; const f = e.payload.paths[0]; if (f && !S.redirecting) load(f); });
+listen('tauri://drag-enter', () => $('drop').hidden = !S.liv); listen('tauri://drag-leave', () => $('drop').hidden = true); listen('tauri://drag-drop', e => { $('drop').hidden = true; const f = e.payload.paths[0]; if (f && !S.busy) load(f); });
 addEventListener('focus', guard(async () => { if (!S.car || S.pend) return; const st = await invoke('rescan'); if (JSON.stringify(st.installed) !== JSON.stringify(S.st.installed)) changed(st); }));
 
 // ---- settings
@@ -258,6 +298,11 @@ function workshopSettings() {
   const settings = el('details', { className: 'workshops' },
     el('summary', { textContent: t('workshops') }), el('p', { className: 'note', textContent: t('shopHelp') }));
   for (const bit of [...bits].sort((a, b) => a - b)) {
+    if (bit === mysteryShop) {
+      settings.append(el('div', { className: 'row' }, el('b', { textContent: shopName(bit) }),
+        el('div', { textContent: t('ultimateOnly') })));
+      continue;
+    }
     settings.append(menu(shopName(bit), ['standard', 'ultimate', 'unknown'], shopType(bit, shops), value => {
       shops[bit] = value;
       localStorage.workshopEditions = JSON.stringify(shops);

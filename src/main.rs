@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod bridge;
 mod catalog;
+mod design_map;
 mod mesh;
 mod tex;
 
@@ -19,7 +20,7 @@ const OWN: &str = "livery_studio";
 #[serde(default)]
 struct Settings { game: String, vodka: String, out: String, lang: String }
 
-struct Pending { path: PathBuf, stamp: Option<SystemTime>, image: Rgba, d: String, m: String }
+struct Pending { palette: Option<String>, path: PathBuf, stamp: Option<SystemTime>, image: Rgba, d: String, m: String }
 
 #[derive(Default)]
 struct Inner {
@@ -322,7 +323,7 @@ fn model_bytes(app: &App, id: String) -> Res<Vec<u8>> {
     Ok(b)
 }
 
-fn load(app: &App, path: &Path, d: &str, m: &str) -> Res<Value> {
+fn load(app: &App, path: &Path, d: &str, m: &str, palette: Option<String>) -> Res<Value> {
     let key = u64::from_str_radix(if d.is_empty() { m } else { d }, 16).map_err(e("livery"))?;
     let want = app.lib()?.desc(key)?;
     let stamp = std::fs::metadata(path).and_then(|x| x.modified()).ok();
@@ -331,23 +332,37 @@ fn load(app: &App, path: &Path, d: &str, m: &str) -> Res<Value> {
     let clear = im.pixels().filter(|p| p[3] < 250).count();
     let im = if (w as usize, h as usize) == (want.w, want.h) { im } else {
         image::imageops::resize(&im, want.w as u32, want.h as u32, if d.is_empty() { image::imageops::FilterType::Nearest } else { image::imageops::FilterType::Lanczos3 }) };
-    app.s.lock().unwrap().pending = Some(Arc::new(Pending { path: path.into(), stamp, image: Rgba { w: want.w, h: want.h, px: im.into_raw() }, d: d.into(), m: m.into() }));
+    let mut image = Rgba { w: want.w, h: want.h, px: im.into_raw() };
+    if let Some(colors) = &palette {
+        if !d.is_empty() { return Err("err_palette".into()); }
+        design_map::convert(&mut image, colors)?;
+    }
+    app.s.lock().unwrap().pending = Some(Arc::new(Pending {
+        path: path.into(), stamp, image, palette, d: d.into(), m: m.into()
+    }));
     Ok(json!({ "w": w, "h": h, "needW": want.w, "needH": want.h, "clear": clear as f64 / (w as f64 * h as f64),
         "file": path.file_name().map(|n| n.to_string_lossy().into_owned()) }))
 }
 #[tauri::command(async)]
-fn load_image(app: State<App>, path: String, d: String, m: String) -> Res<Value> { load(&app, Path::new(&path), &d, &m) }
+fn load_image(app: State<App>, path: String, d: String, m: String, palette: Option<String>) -> Res<Value> {
+    let _one = app.job.lock().unwrap();
+    load(&app, Path::new(&path), &d, &m, palette)
+}
 
 /// Reloads the chosen image when an editor has saved it again.
 #[tauri::command(async)]
 fn refresh_pending(app: State<App>) -> Res<Option<Value>> {
+    let _one = app.job.lock().unwrap();
     let Some(p) = app.s.lock().unwrap().pending.clone() else { return Ok(None) };
     let now = std::fs::metadata(&p.path).and_then(|x| x.modified()).ok();
     if now.is_none() || now == p.stamp || now.is_some_and(|t| t.elapsed().is_ok_and(|x| x < Duration::from_millis(400))) { return Ok(None); }
-    load(&app, &p.path, &p.d, &p.m).map(Some)
+    load(&app, &p.path, &p.d, &p.m, p.palette.clone()).map(Some)
 }
-#[tauri::command]
-fn cancel_pending(app: State<App>) { app.s.lock().unwrap().pending = None; }
+#[tauri::command(async)]
+fn cancel_pending(app: State<App>) {
+    let _one = app.job.lock().unwrap();
+    app.s.lock().unwrap().pending = None;
+}
 
 /// Sets a replacement aside instead of deleting it.
 fn set_aside(p: &Path) -> Res<()> {
@@ -380,9 +395,18 @@ fn replacement_files(lib: &Library, p: &Pending) -> Res<Vec<(u64, Vec<u8>)>> {
 }
 
 #[tauri::command(async)]
-fn install(app: State<App>) -> Res<Value> {
+fn install(app: State<App>, vehicle: String, d: String, m: String, standard: bool) -> Res<Value> {
     let _one = app.job.lock().unwrap();
     let p = app.s.lock().unwrap().pending.clone().ok_or("no image chosen")?;
+    if p.d != d || p.m != m { return Err("err_target".into()); }
+    if standard {
+        let state = app.s.lock().unwrap();
+        let slot = state.catalog.as_ref()
+            .and_then(|c| c.vehicles.iter().find(|car| car.id == vehicle))
+            .and_then(|car| car.liveries.iter().find(|l| l.diffuse == d && l.mask == m))
+            .ok_or("err_target")?;
+        if slot.offer.shops.as_slice() == [41] { return Err("err_edition".into()); }
+    }
     let lib = app.lib()?;
     let dir = app.mods()?.join(OWN);
     let files = replacement_files(&lib, &p)?;

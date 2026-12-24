@@ -138,3 +138,31 @@ test('theme drafts stay independent and layer errors retain the asset identity',
   assert.throws(() => run('flatten',{project:a.project,edit:{id:'badge',patch:{path:'oops.png'}}}),
     /badge.*oops.png/);
 });
+
+test('design transfer stores the converted mask and previews it with the chosen look', t => {
+  const { dir,file } = fixture(t);
+  const source = canvas(32,16);
+  source.data.fill(255);
+  const png = writePNG(file('source.png'),source);
+  const mask = canvas(32,16);
+  mask.data.fill(Buffer.from([255,128,24,255]));
+  const bytes = encode(mask);
+  const native = (action, options, input) => {
+    if (action === 'preview') return {
+      slot: { resourceId: 'design', kind: 'design', looks: 2, width: 32, height: 16 },
+      warnings: [],model: null
+    };
+    assert.equal(options.look,1);
+    if (action === 'convert') {
+      assert.deepEqual(input,fs.readFileSync(png));
+      return bytes;
+    }
+    assert.equal(action,'colorize');
+    assert.deepEqual(input,bytes);
+    return source;
+  };
+  const result = execute('render',{ png,out: dir,resourceId: 'design',look: 1,convertToDesign: true },dir,native);
+  assert.equal(result.warnings[0].code,'LIMITED_PALETTE');
+  assert.deepEqual(selected(dir,'design',result.revisionId),bytes);
+  assert.deepEqual(readPNG(result.preview.files.flat).data,source.data);
+});

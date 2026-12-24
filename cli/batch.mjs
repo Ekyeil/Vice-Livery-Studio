@@ -20,11 +20,13 @@ export function selected(store, resourceId, revisionId) {
 export function review(context, options, preview = true) {
   const { slot, model, store } = context;
   const project = options.project && flatten(slot,model,options.project,options.edit);
-  const bytes = project ? encode(project.image) : fs.readFileSync(options.png);
+  const source = project ? encode(project.image) : fs.readFileSync(options.png);
+  const bytes = context.convert ? context.convert(source) : source;
   const { report, image } = validate(slot,model,bytes,options);
   const { revisionId } = report;
   const result = { revisionId, validation: report, layers: project?.reports };
-  if (project && options.out) result.png = save(path.join(options.out,'flattened.png'),bytes);
+  if (context.convert) result.png = save(path.join(options.out,'zones.png'),bytes);
+  else if (project && options.out) result.png = save(path.join(options.out,'flattened.png'),bytes);
   if (!preview || !report.valid) return result;
   let art = image;
   if (slot.kind === 'design' && slot.looks) {

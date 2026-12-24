@@ -117,14 +117,19 @@ fn execute(app: &App, dir: &Path) -> Res<Value> {
             };
             fs::write(dir.join("stock.png"), png(&im)?).map_err(e("stock"))?;
         }
-        "build" | "colorize" => {
+        "build" | "colorize" | "convert" => {
             let input = dir.join("input.png");
-            let info = load(app, &input, d, m)?;
+            let palette = if job.action == "convert" {
+                Some(livery.looks.get(job.look.unwrap_or(0)).ok_or("unknown_look")?.colors.clone())
+            } else { None };
+            let info = load(app, &input, d, m, palette)?;
             if info["w"] != info["needW"] || info["h"] != info["needH"] {
                 return Err("size_mismatch".into());
             }
             let pending = app.s.lock().unwrap().pending.take().ok_or("missing_image")?;
-            if job.action == "colorize" {
+            if job.action == "convert" {
+                fs::write(dir.join("zones.png"), png(&pending.image)?).map_err(e("zones"))?;
+            } else if job.action == "colorize" {
                 let look = livery.looks.get(job.look.unwrap_or(0)).ok_or("unknown_look")?;
                 let image = design(pending.image.clone(), &look.colors);
                 fs::write(dir.join("art.png"), png(&image)?).map_err(e("art"))?;
@@ -146,7 +151,7 @@ fn execute(app: &App, dir: &Path) -> Res<Value> {
             "resourceId": id, "vehicleId": car.id, "diffuseKey": d, "maskKey": m,
             "kind": if d.is_empty() { "design" } else { "image" },
             "width": desc.w, "height": desc.h, "gameBuild": catalog.signature,
-            "maskMatches": mask_matches, "looks": livery.looks.len()
+            "maskMatches": mask_matches, "looks": livery.looks.len(), "offer": livery.offer
         },
         "root": app.mods().ok(), "warnings": warnings,
         "dependencies": {

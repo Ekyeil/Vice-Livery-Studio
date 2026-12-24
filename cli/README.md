@@ -40,6 +40,12 @@ Invoke-LiveryJob apply $op
 (Invoke-LiveryJob rollback $op).restored
 ```
 
+## Mystery Paint Job and Standard Edition
+
+The CLI defaults to Standard. An unfiltered list marks Mystery Paint Job (#41) as `editionAccess: "ultimate"`. Set `offered: true` to omit exclusive offers on Standard. A plan for an exclusive resource returns `ULTIMATE_ONLY` and same-vehicle alternatives. Ultimate owners can explicitly set `edition: "ultimate"` on list and plan. Apply rechecks access using the planned edition unless overridden.
+
+Render your PNG again with the destination resource ID. Prefer an image slot. If only designs are available, choose a Standard look with colours, pass its zero-based `look` index and `convertToDesign: true` to render. This maps artwork to the available palette, writes zones.png and previews the reduced colours. Review it before planning with the destination ID and returned revision. Equip that look after restarting. A shared mask affects every look using it.
+
 ## Commands and fields
 
 - **list** accepts optional `vehicle`, `imagesOnly`, `offered` and numeric `workshop`. Results group menu entries by vehicle and texture pair. Both reverse reference lists include the selected slot. Workshop and unlock information is inferred from game archives. Specific unlock conditions, save progress and NPC use may be unknown.
