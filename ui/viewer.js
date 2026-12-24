@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 
+import { T } from './i18n.js';
 import { panels } from './geometry.mjs';
 export { parse } from './geometry.mjs';
 
@@ -70,7 +71,7 @@ export function drawGuide(cv, m, t) {
   const out = islands.filter(o => o.w >= .0035);
   x.textAlign = 'center'; x.lineJoin = 'round';
   for (const o of out) { const s = Math.min(Math.max(Math.sqrt(o.w) * N * .1, 16), 60); x.save(); x.translate(o.at[0] * N, o.at[1] * H); x.rotate(o.angle); if (o.mirror) x.scale(-1, 1);
-    const put = (a, y, z) => { x.font = `600 ${z}px Barlow, "Segoe UI", sans-serif`; x.lineWidth = z / 4; x.strokeStyle = '#10201dcc'; x.strokeText(a, 0, y); x.fillStyle = '#fff'; x.fillText(a, 0, y); };
-    put(t.p[o.k], s * .5, s); put('▲ ' + (o.flat ? t.front : t.up), -s * .85, s * .62); x.restore(); }
+    const put = (a, y, z) => { x.font = `600 ${z}px Barlow, "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif`; x.lineWidth = z / 4; x.strokeStyle = '#10201dcc'; x.strokeText(a, 0, y); x.fillStyle = '#fff'; x.fillText(a, 0, y); };
+    put(t.p[o.k] || T.en.p[o.k] || o.bone || o.id, s * .5, s); put('▲ ' + (o.flat ? t.front : t.up), -s * .85, s * .62); x.restore(); }
   return out;
 }

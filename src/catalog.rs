@@ -9,10 +9,22 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
-pub struct Name { pub en: String, pub fr: String }
+pub struct Name {
+    pub en: String,
+    pub fr: String,
+    #[serde(default)]
+    pub zh: String,
+}
+
+impl Name {
+    fn localized(en: String, fr: Option<&String>, zh: Option<&String>) -> Self {
+        let translated = |s: Option<&String>| s.filter(|v| !v.is_empty()).unwrap_or(&en).clone();
+        Self { fr: translated(fr), zh: translated(zh), en }
+    }
+}
 
 /// One image (or one recolourable design) with every menu entry that uses it.
 #[derive(Serialize, Deserialize, Clone)]
@@ -207,11 +219,17 @@ pub fn build(tool: &Tool, has: impl Fn(u64) -> bool + Sync, tmp: &Path, step: im
         "pack/story000/story000.rpf/data/itemdatabase/catalog_awards_sp".into()];
     let dirs = jobs.par_iter().enumerate().map(|(i, j)| tool.export(j, &tmp.join(i.to_string()))).collect::<Res<Vec<_>>>()?;
     step(2);
-    let text = |i: usize| -> Res<HashMap<u32, String>> {
-        let m: HashMap<String, serde_json::Value> = serde_json::from_slice(&std::fs::read(&dirs[i]).map_err(e("texts"))?).map_err(e("texts"))?;
+    let text = |path: &Path| -> Res<HashMap<u32, String>> {
+        let m: HashMap<String, serde_json::Value> = serde_json::from_slice(&std::fs::read(path).map_err(e("texts"))?).map_err(e("texts"))?;
         Ok(m.into_iter().filter_map(|(k, v)| Some((hex(k.strip_prefix("0x")?), v.as_str()?.replace('\u{a0}', " ").trim().to_string()))).collect())
     };
-    let (gen, gfr, men, mfr) = (text(0)?, text(1)?, text(2)?, text(3)?);
+    let (gen, gfr, men, mfr) = (text(&dirs[0])?, text(&dirs[1])?, text(&dirs[2])?, text(&dirs[3])?);
+    // Some builds omit one or both Chinese tables. Keep their fallbacks independent.
+    let chinese = |table: &str| {
+        tool.export(&format!("{lang}/chinesesimp_final/{table}"), &tmp.join(table))
+            .and_then(|file| text(&file)).unwrap_or_default()
+    };
+    let (gzh, mzh) = (chinese("global"), chinese("idb_vehiclemod"));
     let mut files = Vec::new();
     walk(&dirs[4], &mut files);
     let labels = files.iter().filter_map(|f| std::fs::read_to_string(f).ok()).map(|t| parse_labels(&t)).max_by_key(|m| m.len()).unwrap_or_default();
@@ -260,11 +278,12 @@ pub fn build(tool: &Tool, has: impl Fn(u64) -> bool + Sync, tmp: &Path, step: im
         for (l, f) in &p.features { feature.entry(*l).or_default().insert(*f); }
         for (i, at, fs) in &p.mods { *shops.entry(*i).or_default() |= at; for f in fs { items.entry(*f).or_default().insert(*i); } }
     }
-    let names_of = |l: u32| -> BTreeMap<String, String> {
+    let names_of = |l: u32| -> Vec<Name> {
         feature.get(&l).into_iter().flatten().flat_map(|f| items.get(f).into_iter().flatten()).filter_map(|i| {
             let k = labels.get(i)?.iter().find(|k| men.contains_key(k))?;
-            Some((men[k].clone(), mfr.get(k).unwrap_or(&men[k]).clone()))
-        }).collect()
+            let name = Name::localized(men[k].clone(), mfr.get(k), mzh.get(k));
+            Some((name.en.clone(), name))
+        }).collect::<BTreeMap<_, _>>().into_values().collect()
     };
     let offer_of = |l: u32| -> Offer {
         let mut o = Offer::default();
@@ -288,11 +307,13 @@ pub fn build(tool: &Tool, has: impl Fn(u64) -> bool + Sync, tmp: &Path, step: im
             let offer = offer_of(l);
             set[at].offer.add(&offer);
             if let Some(s) = slots {
-                let (names, colors) = (names_of(l).into_iter().map(|(en, fr)| Name { en, fr }).collect::<Vec<_>>(), colors(s, &table));
+                let (names, colors) = (names_of(l), colors(s, &table));
                 let same = |x: &Look| x.colors == colors && (names.is_empty() || x.names.iter().any(|n| n.en == names[0].en));
                 match set[at].looks.iter_mut().find(|x| same(x)) { Some(x) => x.offer.add(&offer), None => set[at].looks.push(Look { names, offer, colors }) }
             }
-            for (en, fr) in names_of(l) { if !set[at].names.iter().any(|n| n.en == en) { set[at].names.push(Name { en, fr }); } }
+            for name in names_of(l) {
+                if !set[at].names.iter().any(|n| n.en == name.en) { set[at].names.push(name); }
+            }
         }
         if set.is_empty() { continue; }
         for s in &mut set { s.looks.sort_by_key(|l| (l.names.is_empty(), l.names.first().map(|n| n.en.clone()))); s.names.sort_by(|a, b| a.en.cmp(&b.en)); }
@@ -311,7 +332,7 @@ pub fn build(tool: &Tool, has: impl Fn(u64) -> bool + Sync, tmp: &Path, step: im
         let k = joaat(&id);
         let en = gen.get(&k).filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| id.clone());
         let archive = by_hash.get(&name64(&format!("{id}_mid"))).or_else(|| by_hash.get(&name64(&id))).or_else(|| by_hash.get(&u64::from_str_radix(id.strip_prefix("hash_")?, 16).ok()?)).map(|s| s.to_string());
-        Vehicle { name: Name { fr: gfr.get(&k).filter(|s| !s.is_empty()).cloned().unwrap_or_else(|| en.clone()), en }, archive, id, liveries }
+        Vehicle { name: Name::localized(en, gfr.get(&k), gzh.get(&k)), archive, id, liveries }
     }).collect();
     vehicles.sort_by_key(|v| (v.id.is_empty(), v.name.en.trim_start_matches(|c: char| !c.is_alphanumeric()).to_lowercase(), v.id.clone()));
     if vehicles.is_empty() { return Err("no livery was found: this game version may not be supported".into()); }

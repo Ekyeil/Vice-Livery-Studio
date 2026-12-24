@@ -1,4 +1,30 @@
 export const T = {
+zh: {
+ all:'全部', mod:'已修改', search:'搜索车辆、涂装或品牌…', settings:'目录与语言', outlines:'显示轮廓', v3d:'3D', vflat:'平面图',
+ images:'涂装', patterns:'可调色图案', unnamed:'未命名涂装', unnamedP:'未命名图案', unknownCar:'其他图片', unknownVeh:'未知车辆',
+ noCar:'没有匹配的车辆，请换个关键词。', noMod:'还没有修改过车辆。选一辆车，导出涂装，编辑后再替换。', noLiv:'这辆车没有符合条件的涂装。',
+ orig:'原始图片', yours:'已安装你的图片', other:'已由其他模组替换', extract:'导出为 PNG', extractOrig:'导出原图', replace:'用我的图片替换…', restore:'恢复原图',
+ used1:'使用此图片的菜单项', also:'也会影响以下车辆', more:'另有 {n} 辆', paint:'预览车漆颜色', paintNote:'此处仅用于预览，实际车漆颜色可在游戏中选择。',
+ patNote:'图案 PNG 的蓝色通道记录区域编号，红色和绿色通道记录形状。上传自己的画作时，请替换“涂装”中的图片。图案替换尚未在游戏内验证。',
+ edition:'游戏版本', allEditions:'全部版本', standard:'标准版', ultimate:'仅终极版', unknown:'未知',
+ workshops:'改装店开放范围', unknownShop:'未知改装店', shopHelp:'请按游戏中的实际情况设置。常规改装店默认推定为标准版可用，特殊、神秘和未识别的店铺默认未知。选择标准版并开启筛选后，会隐藏仅限终极版的涂装。',
+ ultimateOnly:'仅终极版', unreachable:'根据你的改装店设置，标准版无法选用此涂装。可将原图复制到下方的其他槽位。', unknownEdition:'尚未确认适用版本，请在“目录与语言”中核对改装店编号。',
+ destination:'复制到标准版涂装槽位', previewOn:'导出原图并在目标槽位预览', redirected:'将“{from}”复制到“{to}”。安装后，请在游戏中选择“{to}”。', alreadyModified:'该槽位已有替换图片。',
+ sharedWarning:'其他菜单项也会使用这些纹理：{keys}。', noDestination:'这辆车没有兼容的标准版图片槽位。请检查改装店设置。',
+ only:'隐藏不可用涂装', tag0:'未出售', tag1:'待解锁', offer2:'游戏内可购买', offer1:'需在游戏内解锁', offer0:'游戏内未出售',
+ offerNote2:'有改装店从一开始就出售这款涂装。如果找不到，可以换一种类型的改装店。', offerNote1:'游戏文件显示，满足特定条件后才能在改装店购买。', offerNote0:'游戏文件中存在这款涂装，但没有改装店出售。你仍可能在路上的车辆上看到它。',
+ shop:'可能出售的改装店：{s}。', shops:{2:'豪华车',3:'低底盘车',6:'越野车',7:'赛车',10:'跑车与性能改装',11:'综合改装',12:'摩托车',13:'摩托车',14:'摩托车',16:'船艇',40:'特殊涂装',41:'神秘喷漆'},
+ zones:'图案颜色', zonesNote:'调整初始颜色仅影响预览。其余区域显示下方选择的车漆颜色。', reset:'重置', share:'占图像面积的 {n}%', twins:'以下图案与它共用文件，替换时也会受影响', pending:'正在预览，尚未安装', install:'安装到游戏', cancel:'取消', hold:'按住查看原图',
+ live:'在编辑器中再次保存文件，预览会自动更新。', resized:'图片尺寸为 {w} × {h}，将缩放至 {W} × {H}。', ratio:'图片尺寸为 {w} × {h}，宽高比与原图不同。拉伸至 {W} × {H} 后可能变形。',
+ clear:'透明区域将显示车漆。', clearNo:'这款涂装没有车漆蒙版，透明区域将被填充。', extracted:'已保存：{f}', open:'在文件夹中显示', installed:'已安装，重启游戏后生效。', restored:'已恢复原图，重启游戏后生效。',
+ hint3d:'拖动旋转 · 滚轮缩放', hintFlat:'拖动平移 · 滚轮缩放 · 双击适应窗口', loadingCar:'正在加载车辆…', noModel:'这辆车没有可用的 3D 模型，仍可查看平面图。', dropHere:'将图片拖放到这里', dropSub:'先预览，再决定是否安装',
+ setTitle:'目录与语言', fGame:'GTA VI 目录', fVodka:'VODKA 目录', fOut:'图片导出目录', change:'更改…', notset:'未找到', language:'语言', rebuild:'重新读取游戏文件', close:'关闭',
+ boot0:'正在查找 GTA VI 和 VODKA…', bootFirst:'首次启动需要读取游戏文件并建立目录，约需十秒。每个游戏版本只需建立一次。', s1:'读取涂装和文本', s2:'匹配名称', s3:'查找 3D 模型', s4:'建立涂装目录',
+ needGame:'未找到 GTA VI。请选择包含 game_scarlett_master.exe 的文件夹。', needVodka:'未找到 VODKA。仍可浏览和导出涂装，安装需要 VODKA。', pickGame:'选择 GTA VI 目录', pickVodka:'选择 VODKA 目录', skip:'暂时跳过 VODKA',
+ err_game:'所选目录中缺少 GTA VI 的 game_scarlett_master.exe。', err_vodka:'所选目录中缺少 VODKA 纹理插件 plugins\\vise-textures.asi。', err_place:'游戏位于磁盘根目录，读取工具无法在该磁盘上写入。请将游戏移到子目录，例如 C:\\Games\\GTA6。', err_tool:'程序旁缺少 tools\\openrage-cli.exe 或 gta6_names。请重新完整解压下载包。', err_image:'无法读取图片。请使用 PNG、JPG、WebP、BMP 或 TGA。', err_locked:'文件正被占用，请关闭游戏后重试。', noVodka:'请选择 VODKA 目录以安装涂装。',
+ up:'向上', front:'车头', mirrored:'镜像', imgs:'图片', retry:'重试', originalSuffix:'原图',
+ p:{bonnet:'引擎盖',boot:'后备厢',bumper_f:'前保险杠',bumper_r:'后保险杠',door_l:'左车门',door_r:'右车门',door_lr:'左后车门',door_rr:'右后车门',roof:'车顶',top:'顶部',left:'左侧',right:'右侧',frontp:'车头',rear:'车尾',under:'底部'}
+},
 en: { all:'All', mod:'Modified', search:'Car, livery, brand…', settings:'Folders and language', outlines:'Outlines', v3d:'3D', vflat:'Flat image',
  images:'Liveries', patterns:'Recolourable designs', unnamed:'Unnamed livery', unnamedP:'Unnamed design', unknownCar:'Other images', unknownVeh:'Unknown vehicle',
  noCar:'No car matches. Try another word.', noMod:'Nothing is modified yet. Pick a car, extract its livery, paint it, then replace it.', noLiv:'This car has none of these.',
@@ -21,7 +47,7 @@ en: { all:'All', mod:'Modified', search:'Car, livery, brand…', settings:'Folde
  boot0:'Looking for GTA VI and VODKA…', bootFirst:'First start: reading your game to build the catalogue. This takes about ten seconds and happens once per game version.', s1:'Reading liveries and texts', s2:'Matching names', s3:'Finding the 3D models', s4:'Building the catalogue',
  needGame:'GTA VI was not found. Choose the folder that holds game_scarlett_master.exe.', needVodka:'VODKA was not found. You can browse and extract without it, but not install.', pickGame:'Choose the GTA VI folder', pickVodka:'Choose the VODKA folder', skip:'Continue without VODKA',
  err_game:'This folder does not hold GTA VI (game_scarlett_master.exe is missing).', err_vodka:'This folder does not hold VODKA with its texture plugin (plugins\\vise-textures.asi is missing).', err_place:'The game sits directly at the root of a drive, and the reading tool then refuses to write on that drive. Move the game into a subfolder, for example C:\\Games\\GTA6.', err_tool:'tools\\openrage-cli.exe is missing next to Livery Studio. Unzip the whole download again.', err_image:'This file could not be read as an image. Use PNG, JPG, WebP, BMP or TGA.', err_locked:'A file is in use. Close the game, then try again.', noVodka:'Choose the VODKA folder to install liveries.',
- up:'UP', front:'FRONT', mirrored:'mirrored', imgs:'Images', retry:'Try again',
+ originalSuffix:'original', up:'UP', front:'FRONT', mirrored:'mirrored', imgs:'Images', retry:'Try again',
  p:{bonnet:'Hood',boot:'Trunk',bumper_f:'Front bumper',bumper_r:'Rear bumper',door_l:'Left door',door_r:'Right door',door_lr:'Rear left door',door_rr:'Rear right door',roof:'Roof',top:'Top',left:'Left side',right:'Right side',frontp:'Front',rear:'Rear',under:'Underside'} },
 fr: { all:'Toutes', mod:'Modifiées', search:'Voiture, livrée, marque…', settings:'Dossiers et langue', outlines:'Contours', v3d:'3D', vflat:'Image à plat',
  images:'Livrées', patterns:'Motifs recolorables', unnamed:'Livrée sans nom', unnamedP:'Motif sans nom', unknownCar:'Autres images', unknownVeh:'Véhicule inconnu',
@@ -45,5 +71,28 @@ fr: { all:'Toutes', mod:'Modifiées', search:'Voiture, livrée, marque…', sett
  boot0:'Recherche de GTA VI et de VODKA…', bootFirst:'Premier lancement : lecture de ton jeu pour construire le catalogue. Ça prend une dizaine de secondes, une seule fois par version du jeu.', s1:'Lecture des livrées et des textes', s2:'Association des noms', s3:'Recherche des modèles 3D', s4:'Construction du catalogue',
  needGame:'GTA VI est introuvable. Choisis le dossier qui contient game_scarlett_master.exe.', needVodka:'VODKA est introuvable. Tu peux parcourir et extraire sans lui, mais pas installer.', pickGame:'Choisir le dossier de GTA VI', pickVodka:'Choisir le dossier de VODKA', skip:'Continuer sans VODKA',
  err_game:'Ce dossier ne contient pas GTA VI (game_scarlett_master.exe est absent).', err_vodka:'Ce dossier ne contient pas VODKA avec son module de textures (plugins\\vise-textures.asi est absent).', err_place:'Le jeu est posé directement à la racine d’un disque, et l’outil de lecture refuse alors d’écrire sur ce disque. Déplace le jeu dans un sous-dossier, par exemple C:\\Jeux\\GTA6.', err_tool:'tools\\openrage-cli.exe est absent à côté de Livery Studio. Décompresse à nouveau tout le téléchargement.', err_image:'Ce fichier n’a pas pu être lu comme une image. Utilise PNG, JPG, WebP, BMP ou TGA.', err_locked:'Un fichier est utilisé. Ferme le jeu, puis réessaie.', noVodka:'Choisis le dossier de VODKA pour installer des livrées.',
- up:'HAUT', front:'AVANT', mirrored:'en miroir', imgs:'Images', retry:'Réessayer',
+ originalSuffix:'original', up:'HAUT', front:'AVANT', mirrored:'en miroir', imgs:'Images', retry:'Réessayer',
  p:{bonnet:'Capot',boot:'Coffre',bumper_f:'Pare-chocs avant',bumper_r:'Pare-chocs arrière',door_l:'Porte gauche',door_r:'Porte droite',door_lr:'Porte arrière gauche',door_rr:'Porte arrière droite',roof:'Toit',top:'Dessus',left:'Côté gauche',right:'Côté droit',frontp:'Avant',rear:'Arrière',under:'Dessous'} } };
+
+export function language(saved, locale) {
+  if (Object.hasOwn(T, saved)) return saved;
+  const base = locale.toLowerCase().split(/[-_]/)[0];
+  return Object.hasOwn(T, base) ? base : 'en';
+}
+
+export function displayName(name, lang) {
+  return name?.[lang]?.trim() || name?.en?.trim() || name?.fr?.trim() || '';
+}
+
+export function chineseError(message) {
+  if (/^image:|no image|nothing extracted/.test(message)) return T.zh.err_image;
+  if (/^openrage-cli|^texts:|^catalogue:|no livery was found/.test(message)) return '无法读取涂装目录，请检查游戏版本和 OpenRage 工具。';
+  if (/^mods folder:|VODKA folder/.test(message)) return '无法写入模组目录，请检查 VODKA 路径和写入权限。';
+  if (/^export|^png:/.test(message)) return '无法保存图片，请检查导出目录和可用空间。';
+  if (/^settings:/.test(message)) return '无法保存设置，请检查程序目录的写入权限。';
+  if (/shares its storage/.test(message)) return '此纹理与其他纹理共用存储空间，无法单独替换。';
+  if (/cannot be written|unsupported texture/.test(message)) return '暂不支持此纹理格式。';
+  if (/replacement|dgtex/.test(message)) return '无法读取替换纹理，请检查模组文件。';
+  if (/texture|pack|ttpf|compression/.test(message)) return '无法读取纹理，请检查游戏文件是否完整。';
+  return '操作失败，请检查文件和目录设置后重试。';
+}

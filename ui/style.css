@@ -104,3 +104,17 @@ summary{cursor:pointer;font-weight:500}
 .redirect select,.redirect p{overflow-wrap:anywhere}
 #side>*{flex-shrink:0;overflow-wrap:anywhere}
 .offer{max-width:calc(100% - 12px)}
+
+:lang(zh){--cjk:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}
+html:lang(zh) body{font-family:Barlow,var(--cjk);line-height:1.55}
+html:lang(zh) :is(h1,h2,#drop b){font-family:"Barlow Condensed",Barlow,var(--cjk);line-height:1.3}
+html:lang(zh) .liv p{line-height:1.45}
+html:lang(zh) :is(.car b,.car small,header h1){white-space:normal;overflow-wrap:anywhere}
+html:lang(zh) .seg button{padding-inline:9px}
+html:lang(zh) #boot p,#toast span{overflow-wrap:anywhere}
+@media(max-width:1200px){
+  html:lang(zh) header{gap:8px}
+  html:lang(zh) header h1{font-size:23px}
+  html:lang(zh) .tools{gap:8px}
+  html:lang(zh) footer .check{margin-left:10px}
+}

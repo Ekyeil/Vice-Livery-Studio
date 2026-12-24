@@ -1,5 +1,5 @@
 import { Viewer, parse, drawGuide } from './viewer.js';
-import { T } from './i18n.js';
+import { T, language, displayName, chineseError } from './i18n.js';
 import { availability, destinations, sharedKeys, shopType } from './shops.mjs';
 const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event, { open } = window.__TAURI__.dialog;
 const $ = s => document.getElementById(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k.filter(x => x != null && x !== false)); return e; };
@@ -15,12 +15,12 @@ const t = (k, v = {}) => (L[k] ?? T.en[k] ?? k).replace(/\{(\w+)\}/g, (_, x) => 
 const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 // ---- names
-const nameless = v => !v.id || v.id.startsWith('hash_'), carName = v => !v.id ? t('unknownCar') : nameless(v) ? `${t('unknownVeh')} ${S.cat.filter(nameless).indexOf(v) + 1}` : v.name[lang];
-const livName = l => l.names.length ? l.names[0][lang] : null;
-function livTitle(l, v = S.car) { if (livName(l)) return livName(l); const same = v.liveries.filter(x => !x.names.length && !x.diffuse === !l.diffuse); return t(l.diffuse ? 'unnamed' : 'unnamedP') + ' ' + (same.indexOf(l) + 1); }
+const nameless = v => !v.id || v.id.startsWith('hash_'), carName = v => !v.id ? t('unknownCar') : nameless(v) ? `${t('unknownVeh')} ${S.cat.filter(nameless).indexOf(v) + 1}` : displayName(v.name, lang) || v.id;
+const livName = l => displayName(l.names[0], lang);
+function livTitle(l, v = S.car) { if (livName(l)) return livName(l); const same = v.liveries.filter(x => !livName(x) && !x.diffuse === !l.diffuse); return t(l.diffuse ? 'unnamed' : 'unnamedP') + ' ' + (same.indexOf(l) + 1); }
 const main = l => l.diffuse || l.mask;
 const inst = l => S.st.installed.find(i => i.key === main(l));
-const errText = e => { const s = String(e), k = s.match(/err_\w+/); return k ? t(k[0]) : s; };
+const errText = e => { const s = String(e), k = s.match(/err_\w+/); return k && L[k[0]] ? t(k[0]) : lang === 'zh' ? chineseError(s) : s; };
 // a design is one mask with several menu entries: each entry becomes a tile with its own starting colours
 const spread = l => l.looks.length ? l.looks.map(k => ({ diffuse: '', mask: l.mask, names: k.names, offer: k.offer, colors: k.colors, all: l.looks, edit: {} })) : [l];
 const spec = l => l.colors ? l.colors.replace(/[0-9A-F]{6}/g, c => l.edit[c] || c) : '-';
@@ -35,9 +35,9 @@ function matches() {
   for (const v of S.cat) {
     if (S.scope === 'mod' && !v.liveries.some(inst)) continue;
     if (!words.length) { out.push({ v }); continue; }
-    const name = fold(`${v.name.en} ${v.name.fr} ${v.id}`), rest = words.filter(w => !name.includes(w));
+    const name = fold([carName(v), v.name.en, v.name.fr, v.name.zh, v.id].join(' ')), rest = words.filter(w => !name.includes(w));
     if (!rest.length) { out.push({ v, r: 0 }); continue; }
-    const hit = v.liveries.filter(l => kept(l) && l.names.some(n => { const s = fold(`${n.en} ${n.fr}`); return rest.every(w => s.includes(w)); }));
+    const hit = v.liveries.filter(l => kept(l) && l.names.some(n => { const s = fold([n.en, n.fr, n.zh].join(' ')); return rest.every(w => s.includes(w)); }));
     if (hit.length) out.push({ v, hit, r: 1 });
   }
   const key = v => carName(v).replace(/^[^\p{L}]+/u, '');
@@ -65,12 +65,12 @@ async function pickCar(v, liv) {
 }
 async function loadModel(v) {
   const k = ++token; S.model = null; viewer.clear(); viewer.guide(null, false); $('guide').getContext('2d').clearRect(0, 0, 2048, 2048); $('hint').textContent = '';
-  $('busy').hidden = false; $('busy').textContent = t('loadingCar');
+  S.loadingModel = true; $('busy').hidden = false; $('busy').textContent = t('loadingCar');
   try { const b = await invoke('model', { id: v.id }); if (k !== token) return; const m = parse(b instanceof ArrayBuffer ? b : new Uint8Array(b).buffer);
     if (!m.groups[0].idx.length) throw 'err_model';
-    S.model = m; viewer.show(m); $('busy').hidden = true; await new Promise(r => setTimeout(r, 30)); if (k !== token) return;
+    S.loadingModel = false; S.model = m; viewer.show(m); $('busy').hidden = true; await new Promise(r => setTimeout(r, 30)); if (k !== token) return;
     S.labels = drawGuide($('guide'), m, L); viewer.guide($('guide'), S.lines); $('guide').hidden = !S.lines; hint();
-  } catch (e) { if (k !== token) return; if (!String(e).includes('err_model')) console.error(e); $('busy').textContent = t('noModel'); if (S.view === 'flat') $('busy').hidden = true; }
+  } catch (e) { if (k !== token) return; if (!String(e).includes('err_model')) console.error(e); S.loadingModel = false; $('busy').textContent = t('noModel'); if (S.view === 'flat') $('busy').hidden = true; }
 }
 const hint = () => { $('hint').textContent = S.view === '3d' ? (S.model ? t('hint3d') : '') : t('hintFlat'); if (!S.model && $('busy').textContent === t('noModel')) $('busy').hidden = S.view === 'flat'; };
 
@@ -136,9 +136,9 @@ function drawSide() {
     const options = redirectOptions(l);
     if (options) k.push(options);
   }
-  const twins = (l.all || []).filter(x => x.names.length && x.colors !== l.colors).map(x => x.names[0][lang]);
+  const twins = (l.all || []).filter(x => x.names.length && x.colors !== l.colors).map(livName);
   if (twins.length) k.push(el('h3', { textContent: t('twins') }), el('ul', {}, ...[...new Set(twins)].map(n => el('li', { textContent: n }))));
-  if (l.names.length > 1) k.push(el('h3', { textContent: t('used1') }), el('ul', {}, ...l.names.map(n => el('li', { textContent: n[lang] }))));
+  if (l.names.length > 1) k.push(el('h3', { textContent: t('used1') }), el('ul', {}, ...l.names.map(n => el('li', { textContent: displayName(n, lang) || livTitle(l) }))));
   const others = (use.get(main(l)) || []).filter(v => v !== S.car);
   if (others.length) { const n = [...new Set(others.map(carName))]; k.push(el('h3', { textContent: t('also') }), el('p', { textContent: n.slice(0, 5).join(', ') + (n.length > 5 ? ' ' + t('more', { n: n.length - 5 }) : '') })); }
   const pal = el('div', { className: 'paint' }), pick = c => { setPaint(c); mark(); }, free = el('input', { type: 'color', value: S.color, title: t('paint'), oninput: e => pick(e.target.value) });
@@ -202,7 +202,7 @@ const redirect = guard(async (source, target) => {
 });
 
 const extract = guard(async stock => {
-  const l = S.liv, f = await invoke('extract', { d: l.diffuse, m: l.mask, car: carName(S.car), name: livTitle(l) + (stock && inst(l) ? ' (original)' : ''), stock });
+  const l = S.liv, f = await invoke('extract', { d: l.diffuse, m: l.mask, car: carName(S.car), name: livTitle(l) + (stock && inst(l) ? ' (' + t('originalSuffix') + ')' : ''), stock });
   if (S.model) { const b = await new Promise(r => $('guide').toBlob(r, 'image/png')); await invoke('save_guide', new Uint8Array(await b.arrayBuffer())); }
   toast(t('extracted', { f: f.split('\\').pop() }), false, [t('open'), () => invoke('reveal', { path: f })]);
 });
@@ -268,19 +268,35 @@ function workshopSettings() {
 
 function drawSet() {
   const s = S.st.settings, row = (n, k, title) => el('div', { className: 'row' }, el('b', { textContent: t(n) }), el('span', { textContent: s[k] || t('notset') }), el('button', { textContent: t('change'), onclick: guard(async () => { if (await pickDir(k, title)) { drawSet(); if (k === 'game') { $('set').close(); await boot(); } else if (S.car) changed(S.st); } }) }));
-  const seg = el('div', { className: 'seg' }, ...[['fr', 'Français'], ['en', 'English']].map(([k, n]) => { const b = el('button', { textContent: n, onclick: guard(async () => { S.st = await invoke('set_setting', { key: 'lang', value: k }); setLang(k); drawSet(); if (S.car) { const c = S.car, l = S.liv; drawCars(); await pickCar(c, l); } }) }); b.setAttribute('aria-selected', lang === k); return b; }));
+  const seg = el('div', { className: 'seg' }, ...[['fr', 'Français'], ['en', 'English'], ['zh', '简体中文']].map(([k, n]) => { const b = el('button', { textContent: n, onclick: guard(async () => { S.st = await invoke('set_setting', { key: 'lang', value: k }); setLang(k); drawSet(); if (S.car) refreshLanguage(); }) }); b.setAttribute('aria-selected', lang === k); return b; }));
   const lr = el('div', { className: 'row' }, el('b', { textContent: t('language') }), seg); seg.style.gridColumn = 2;
   $('set').replaceChildren(el('h2', { textContent: t('setTitle') }), row('fGame', 'game', t('pickGame')), row('fVodka', 'vodka', t('pickVodka')), row('fOut', 'out', t('fOut')), lr, ...workshopSettings(),
     el('div', { className: 'end' }, el('button', { className: 'quiet', textContent: t('rebuild'), onclick: () => { $('set').close(); boot(true); } }), el('button', { className: 'film', textContent: t('close'), onclick: () => $('set').close() })));
 }
-function setLang(k) { lang = k; L = T[k]; document.documentElement.lang = k; document.querySelectorAll('[data-t]').forEach(e => e.textContent = t(e.dataset.t)); $('q').placeholder = t('search'); $('openset').textContent = t('settings'); }
+function setLang(k) { lang = k; L = T[k]; document.documentElement.lang = k === 'zh' ? 'zh-CN' : k; document.querySelectorAll('[data-t]').forEach(e => e.textContent = t(e.dataset.t)); $('q').placeholder = t('search'); $('openset').textContent = t('settings'); }
+
+// Relabel the existing preview so a language switch keeps the camera and pending image.
+function refreshLanguage() {
+  $('toast').hidden = true;
+  $('car').textContent = carName(S.car);
+  drawCars();
+  drawStrip();
+  drawSide();
+  if (S.model) {
+    S.labels = drawGuide($('guide'), S.model, L);
+    viewer.guide($('guide'), S.lines);
+  } else {
+    $('busy').textContent = t(S.loadingModel ? 'loadingCar' : 'noModel');
+  }
+  hint();
+}
 
 // ---- start
 async function boot(force = false) {
   const act = $('bootact'), msg = $('bootmsg'), steps = $('steps'); $('boot').hidden = false; act.replaceChildren(); steps.replaceChildren(); msg.textContent = t('boot0');
   const ask = (text, ...b) => new Promise(r => { msg.textContent = text; act.replaceChildren(...b.map(([n, c, f]) => el('button', { textContent: t(n), className: c, onclick: guard(async () => { if (await f()) { act.replaceChildren(); r(); } }) }))); });
   try {
-    S.st = await invoke('start'); setLang(T[S.st.settings.lang] ? S.st.settings.lang : navigator.language.startsWith('fr') ? 'fr' : 'en');
+    S.st = await invoke('start'); setLang(language(S.st.settings.lang, navigator.language)); msg.textContent = t('boot0');
     while (!S.st.gameOk) await ask(t('needGame'), ['pickGame', 'film', () => pickDir('game', t('pickGame'))]);
     if (!S.st.vodkaOk && !localStorage.noVodka) await ask(t('needVodka'), ['pickVodka', 'film', () => pickDir('vodka', t('pickVodka'))], ['skip', 'quiet', () => { localStorage.noVodka = 1; return true; }]);
     const off = await listen('progress', e => { if (!steps.children.length) { msg.textContent = t('bootFirst'); steps.append(...[1, 2, 3, 4].map(i => el('li', { textContent: t('s' + i) }))); } [...steps.children].forEach((x, i) => x.className = i + 1 < e.payload ? 'done' : i + 1 === e.payload ? 'now' : ''); });
@@ -290,4 +306,4 @@ async function boot(force = false) {
     const first = S.cat.find(v => v.liveries.some(inst)) || S.cat.find(v => v.id === 'elegy') || S.cat[0]; await pickCar(first, first.liveries.find(inst)); $('list').querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'center' });
   } catch (e) { console.error(e); msg.textContent = errText(e); act.replaceChildren(el('button', { className: 'film', textContent: t('retry'), onclick: () => boot(force) }), el('button', { textContent: t('pickGame'), onclick: guard(async () => { if (await pickDir('game', t('pickGame'))) boot(force); }) })); }
 }
-setLang(navigator.language.startsWith('fr') ? 'fr' : 'en'); boot();
+setLang(language(null, navigator.language)); boot();

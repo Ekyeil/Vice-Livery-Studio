@@ -25,7 +25,7 @@ The same two liveries in the app:
 - **Replace**: pick your PNG or drop it on the window, check it on the car, then install it. Save your file again and the preview updates.
 - **Restore**: one button brings the original back.
 
-The interface is in English and French.
+The interface supports English, French and Simplified Chinese. On first launch, Chinese locales select 简体中文. Change languages in Settings at any time. Vehicle and livery names use the game’s Simplified Chinese texts when available and fall back to English.
 
 ![The flat image with panel outlines](docs/flat-outlines.png)
 
