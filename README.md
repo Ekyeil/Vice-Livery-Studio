@@ -6,6 +6,12 @@ Browse, extract and replace the vehicle liveries of GTA VI, without touching the
 
 *Two custom liveries in the game.*
 
+The same two liveries in the app:
+
+| ’90 Elegy | Sultan |
+| --- | --- |
+| ![The Elegy livery as a flat image in the app](docs/livery-elegy.png) | ![The Sultan livery as a flat image in the app](docs/livery-sultan.png) |
+
 ![A car with its livery in the 3D preview](docs/preview-3d.png)
 
 ## What it does
