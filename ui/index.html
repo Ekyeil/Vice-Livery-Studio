@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Livery Studio</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head><body>
+<aside id="cars">
+  <div class="find"><input id="q" type="search" autocomplete="off" spellcheck="false"><kbd>Ctrl F</kbd></div>
+  <div class="seg" id="scope" role="tablist"><button data-s="all" aria-selected="true"></button><button data-s="mod" aria-selected="false"></button></div>
+  <div id="list" role="listbox" tabindex="0"></div>
+  <button id="openset" class="quiet"></button>
+</aside>
+<main>
+  <header><div><h1 id="car"></h1><p id="carid"></p></div>
+    <div class="tools"><label class="check"><input type="checkbox" id="lines"><span data-t="outlines"></span></label>
+    <div class="seg" id="view"><button data-v="3d" aria-selected="true" data-t="v3d"></button><button data-v="flat" aria-selected="false" data-t="vflat"></button></div></div></header>
+  <section id="mat"><canvas id="gl"></canvas>
+    <div id="flat" hidden><div id="sheet"><img id="art" alt=""><canvas id="guide" width="2048" height="2048"></canvas></div></div>
+    <p id="hint"></p><p id="busy" hidden></p>
+    <div id="drop" hidden><b data-t="dropHere"></b><span data-t="dropSub"></span></div>
+  </section>
+  <footer><div class="seg" id="kind"><button data-k="color" aria-selected="true"></button><button data-k="pattern" aria-selected="false"></button></div><div id="strip" role="listbox" tabindex="0"></div></footer>
+</main>
+<aside id="side"></aside>
+<dialog id="set"></dialog>
+<div id="boot"><div class="card"><img src="icon.png" width="72" height="72" alt=""><h1>Livery Studio</h1><p id="bootmsg"></p><ol id="steps"></ol><div id="bootact"></div></div></div>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body></html>
