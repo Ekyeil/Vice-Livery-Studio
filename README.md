@@ -54,6 +54,12 @@ If the game sits directly at the root of the Windows drive (for example `C:\GTA6
 
 Images are 2048 × 2048. Transparent areas show the car's paint.
 
+## Standard Edition and workshop access
+
+In **Folders and language**, select **Standard** and expand **Workshop access**. Match the numbers shown beside the livery to the shops you can visit. Regular workshop types are initially inferred as Standard. Special liveries (#40), mystery paint (#41) and unidentified shops start as unknown. Mark a confirmed exclusive shop **Ultimate only**. The filter hides entries offered exclusively by those shops and keeps unknown or installed entries visible.
+
+Turn the filter off to select an exclusive image. Under **Copy to a Standard slot**, choose a destination on the same car. Studio checks size, writable formats and paint mask compatibility, excludes the source texture keys and flags shared textures and unlock requirements. **Extract original and preview** saves a stock PNG and opens it on the destination. Install, restart and equip the destination name in the game. Use **Put the original back** on the destination to remove the replacement. Any earlier replacement on the source can be restored separately.
+
 ## Good to know
 
 - Everything goes to `VODKA\mods\textures\livery_studio`. If another mod already replaces the same image, its file is renamed to `.off`, not deleted.

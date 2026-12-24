@@ -1,8 +1,15 @@
 import { Viewer, parse, drawGuide } from './viewer.js';
 import { T } from './i18n.js';
+import { availability, destinations, sharedKeys, shopType } from './shops.mjs';
 const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event, { open } = window.__TAURI__.dialog;
 const $ = s => document.getElementById(s), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k.filter(x => x != null && x !== false)); return e; };
 const S = { st: null, cat: [], q: '', scope: 'all', car: null, kind: 'color', liv: null, view: '3d', lines: false, pend: null, model: null, rev: 1, color: '#9aa3a6', hold: false, only: localStorage.only === '1' };
+const shops = JSON.parse(localStorage.workshopEditions || '{}');
+const standard = () => localStorage.edition === 'standard';
+const access = l => availability(l.offer, shops);
+const gated = l => standard() && access(l) === 'ultimate';
+const offered = l => l.offer.state > 0 && !gated(l);
+const shopName = bit => (L.shops[bit] || t('unknownShop')) + ' (#' + bit + ')';
 let L = T.en, lang = 'en', viewer, use = new Map(), token = 0;
 const t = (k, v = {}) => (L[k] ?? T.en[k] ?? k).replace(/\{(\w+)\}/g, (_, x) => v[x]);
 const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -30,7 +37,7 @@ function matches() {
     if (!words.length) { out.push({ v }); continue; }
     const name = fold(`${v.name.en} ${v.name.fr} ${v.id}`), rest = words.filter(w => !name.includes(w));
     if (!rest.length) { out.push({ v, r: 0 }); continue; }
-    const hit = v.liveries.filter(l => l.names.some(n => { const s = fold(`${n.en} ${n.fr}`); return rest.every(w => s.includes(w)); }));
+    const hit = v.liveries.filter(l => kept(l) && l.names.some(n => { const s = fold(`${n.en} ${n.fr}`); return rest.every(w => s.includes(w)); }));
     if (hit.length) out.push({ v, hit, r: 1 });
   }
   const key = v => carName(v).replace(/^[^\p{L}]+/u, '');
@@ -69,13 +76,14 @@ const hint = () => { $('hint').textContent = S.view === '3d' ? (S.model ? t('hin
 
 // ---- liveries of the car
 const eye = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { const i = e.target; eye.unobserve(i); i.onload = () => i.classList.add('on'); i.src = i.dataset.src; } }), { rootMargin: '0px 300px' });
-const kept = l => !S.only || l.offer.state > 0 || inst(l) || l === S.liv, shown = () => S.car.liveries.filter(l => !l.diffuse === (S.kind === 'pattern') && kept(l));
+const kept = l => !S.only || offered(l) || inst(l) || (S.pend && l === S.liv);
+const shown = () => S.car.liveries.filter(l => !l.diffuse === (S.kind === 'pattern') && kept(l));
 function drawStrip() {
   select($('kind'), 'k', S.kind); const all = S.car.liveries.filter(kept), c = all.filter(l => l.diffuse).length; label('kind', 'color', c); label('kind', 'pattern', all.length - c);
   const box = $('strip'), keep = box.scrollLeft;
   box.replaceChildren(...shown().map(l => { const img = el('img', { alt: '' }); img.dataset.src = url(l, 3); eye.observe(img);
-    const pic = el('div', { className: 'pic' }, img, inst(l) && el('span', { className: 'tag', textContent: t('mod').replace(/s$/, '') }), l.offer.state < 2 && el('span', { className: 'offer', textContent: t('tag' + l.offer.state) }));
-    const e = el('div', { className: 'liv' + (l.offer.state ? '' : ' off'), title: livTitle(l), onclick: () => pickLiv(l) }, pic, el('p', { textContent: livTitle(l) })); e._l = l; e.setAttribute('role', 'option'); e.setAttribute('aria-selected', l === S.liv); return e; }));
+    const pic = el('div', { className: 'pic' }, img, inst(l) && el('span', { className: 'tag', textContent: t('mod').replace(/s$/, '') }), (gated(l) || l.offer.state < 2) && el('span', { className: 'offer', textContent: t(gated(l) ? 'ultimateOnly' : 'tag' + l.offer.state) }));
+    const e = el('div', { className: 'liv' + (offered(l) ? '' : ' off'), title: livTitle(l), onclick: () => pickLiv(l) }, pic, el('p', { textContent: livTitle(l) })); e._l = l; e.setAttribute('role', 'option'); e.setAttribute('aria-selected', l === S.liv); return e; }));
   if (!shown().length) box.append(el('p', { className: 'none', textContent: t('noLiv') }));
   box.scrollLeft = keep; box.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -98,6 +106,10 @@ function drawSide() {
   const l = S.liv, box = $('side'); if (!l) { box.replaceChildren(); return; }
   const i = inst(l), p = S.pend, k = [el('h2', { textContent: livTitle(l) })], btn = (key, cls, f, off) => el('button', { textContent: t(key), className: cls, onclick: f, disabled: !!off }), acts = el('div', { className: 'acts' });
   if (p) {
+    if (p.source) {
+      k.push(el('p', { textContent: t('redirected', { from: livTitle(p.source), to: livTitle(l) }) }));
+      k.push(destinationNote(l));
+    }
     k.push(el('p', { className: 'state on', textContent: t('pending') }), el('p', { textContent: p.file }));
     const v = { w: p.w, h: p.h, W: p.needW, H: p.needH };
     if (Math.abs(p.w / p.h - p.needW / p.needH) > .01) k.push(el('p', { className: 'warn', textContent: t('ratio', v) })); else if (p.w !== p.needW) k.push(el('p', { textContent: t('resized', v) }));
@@ -112,8 +124,18 @@ function drawSide() {
     acts.append(btn('extract', 'film', () => extract(false)), btn('replace', 'film', choose)); if (i) acts.append(btn('extractOrig', '', () => extract(true)), btn('restore', '', restore)); k.push(acts);
   }
   if (l.colors) k.push(el('hr'), el('h3', { textContent: t('zones') }), drawZones(l), el('p', { textContent: t('zonesNote') }), el('p', { className: 'warn', textContent: t('patNote') }));
-  k.push(el('hr'), el('h3', { textContent: t('offer' + l.offer.state) }), el('p', { textContent: t('offerNote' + l.offer.state) }));
-  const shops = [...new Set(l.offer.shops.map(b => L.shops[b]).filter(Boolean))]; if (shops.length) k.push(el('p', { textContent: t('shop', { s: shops.join(', ') }) }));
+  k.push(el('hr'));
+  if (gated(l)) {
+    k.push(el('h3', { textContent: t('ultimateOnly') }), el('p', { className: 'warn', textContent: t('unreachable') }));
+  } else {
+    k.push(el('h3', { textContent: t('offer' + l.offer.state) }), el('p', { textContent: t('offerNote' + l.offer.state) }));
+    if (access(l) === 'unknown') k.push(el('p', { className: 'warn', textContent: t('unknownEdition') }));
+  }
+  if (l.offer.shops.length) k.push(el('p', { textContent: t('shop', { s: l.offer.shops.map(shopName).join(', ') }) }));
+  if (!p && l.diffuse) {
+    const options = redirectOptions(l);
+    if (options) k.push(options);
+  }
   const twins = (l.all || []).filter(x => x.names.length && x.colors !== l.colors).map(x => x.names[0][lang]);
   if (twins.length) k.push(el('h3', { textContent: t('twins') }), el('ul', {}, ...[...new Set(twins)].map(n => el('li', { textContent: n }))));
   if (l.names.length > 1) k.push(el('h3', { textContent: t('used1') }), el('ul', {}, ...l.names.map(n => el('li', { textContent: n[lang] }))));
@@ -136,6 +158,49 @@ function drawZones(l) {
 }
 let rt; function recolor(l) { clearTimeout(rt); rt = setTimeout(() => { if (l !== S.liv) return; showArt(); const i = [...$('strip').querySelectorAll('.liv')].find(e => e._l === l)?.querySelector('img'); if (i) i.src = url(l, 3); }, 120); }
 
+function destinationNote(target) {
+  const shared = sharedKeys(S.cat, target);
+  const notes = [target.offer.shops.map(shopName).join(', ')];
+  if (target.offer.state === 1) notes.push(t('offer1'));
+  if (inst(target)) notes.push(t('alreadyModified'));
+  if (shared.length) notes.push(t('sharedWarning', { keys: shared.join(', ') }));
+  return el('p', { className: notes.length > 1 ? 'warn' : '', textContent: notes.join(' · ') });
+}
+
+function redirectOptions(source) {
+  const targets = destinations(S.car, source, S.textures, shops);
+  if (!targets.length) {
+    return access(source) === 'standard' ? null : el('p', { textContent: t('noDestination') });
+  }
+  const details = el('details', { className: 'redirect', open: gated(source) });
+  const picker = el('select', { ariaLabel: t('destination') }, ...targets.map(l =>
+    el('option', { textContent: livTitle(l) + ' · ' + l.diffuse.slice(-6) })));
+  const note = el('div');
+  picker.onchange = () => note.replaceChildren(destinationNote(targets[picker.selectedIndex]));
+  picker.onchange();
+  details.append(el('summary', { textContent: t('destination') }), picker, note,
+    el('button', { textContent: t('previewOn'), onclick: () => redirect(source, targets[picker.selectedIndex]) }));
+  return details;
+}
+
+const redirect = guard(async (source, target) => {
+  const car = S.car;
+  if (S.liv !== source || S.pend || !target || S.redirecting) return;
+  S.redirecting = true;
+  document.body.inert = true;
+  try {
+    const path = await invoke('extract', { d: source.diffuse, m: source.mask, car: carName(car), name: livTitle(source), stock: true });
+    const info = await invoke('load_image', { path, d: target.diffuse, m: target.mask });
+    S.liv = target;
+    S.pend = { ...info, source, n: Date.now() };
+    drawStrip(); drawSide(); showArt();
+    $('side').scrollTop = 0;
+  } finally {
+    document.body.inert = false;
+    S.redirecting = false;
+  }
+});
+
 const extract = guard(async stock => {
   const l = S.liv, f = await invoke('extract', { d: l.diffuse, m: l.mask, car: carName(S.car), name: livTitle(l) + (stock && inst(l) ? ' (original)' : ''), stock });
   if (S.model) { const b = await new Promise(r => $('guide').toBlob(r, 'image/png')); await invoke('save_guide', new Uint8Array(await b.arrayBuffer())); }
@@ -143,12 +208,12 @@ const extract = guard(async stock => {
 });
 const choose = guard(async () => { const f = await open({ multiple: false, filters: [{ name: t('imgs'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tga'] }] }); if (f) await load(f); });
 const load = guard(async path => { if (!S.liv) return; const l = S.liv, p = await invoke('load_image', { path, d: l.diffuse, m: l.mask }); S.pend = { ...p, n: Date.now() }; drawSide(); showArt(); });
-async function drop() { S.pend = null; S.hold = false; await invoke('cancel_pending'); drawSide(); showArt(); }
+async function drop() { S.pend = null; S.hold = false; await invoke('cancel_pending'); if (S.liv && !kept(S.liv)) { S.liv = shown()[0]; drawStrip(); } drawSide(); showArt(); }
 const changed = st => { S.st = st; S.rev = Date.now(); drawCars(); drawStrip(); drawSide(); showArt(); };
 const busyBtn = async f => { const b = $('side').querySelectorAll('.acts button'); b.forEach(x => x.disabled = true); try { await f(); } catch (e) { drawSide(); throw e; } };
 const install = guard(() => busyBtn(async () => { const st = await invoke('install'); S.pend = null; S.hold = false; changed(st); toast(t('installed')); }));
 const restore = guard(() => busyBtn(async () => { const l = S.liv; changed(await invoke('restore', { d: l.diffuse, m: l.mask })); toast(t('restored')); }));
-setInterval(async () => { if (!S.pend || S.hold) return; try { const p = await invoke('refresh_pending'); if (p && S.pend) { S.pend = { ...p, n: Date.now() }; drawSide(); showArt(); } } catch { /* the editor is still writing */ } }, 1000);
+setInterval(async () => { if (!S.pend || S.hold) return; try { const p = await invoke('refresh_pending'); if (p && S.pend) { S.pend = { ...p, source: S.pend.source, n: Date.now() }; drawSide(); showArt(); } } catch { /* the editor is still writing */ } }, 1000);
 
 // ---- flat sheet: pan and zoom
 const F = { x: 0, y: 0, k: .3 }, place = () => $('sheet').style.transform = `translate(${F.x}px,${F.y}px) scale(${F.k})`;
@@ -164,23 +229,48 @@ $('q').onkeydown = e => { if (e.key === 'Enter') { const f = $('list').querySele
 $('scope').onclick = e => { const s = e.target.closest('button')?.dataset.s; if (s) { S.scope = s; select($('scope'), 's', s); drawCars(); } };
 $('view').onclick = e => { const v = e.target.dataset.v; if (v) setView(v); };
 $('kind').onclick = async e => { const k = e.target.closest('button')?.dataset.k; if (!k || k === S.kind) return; if (S.pend) await drop(); S.kind = k; S.liv = shown()[0]; drawStrip(); drawSide(); showArt(); };
-$('only').checked = S.only; $('only').onchange = async e => { S.only = e.target.checked; localStorage.only = S.only ? '1' : '0'; if (!S.car) return; if (S.only && S.liv && !S.liv.offer.state && !inst(S.liv)) { if (S.pend) await drop(); S.liv = null; S.liv = shown()[0]; drawSide(); showArt(); } drawStrip(); };
+$('only').checked = S.only; $('only').onchange = async e => { S.only = e.target.checked; localStorage.only = S.only ? '1' : '0'; if (!S.car) return; if (S.only && S.liv && !kept(S.liv)) { S.liv = null; S.liv = shown()[0]; drawSide(); showArt(); } drawStrip(); };
 $('lines').onchange = e => { S.lines = e.target.checked; $('guide').hidden = !S.lines; viewer.guide(null, S.lines); };
 $('list').onkeydown = e => { const d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const a = [...$('list').querySelectorAll('.car')], n = a[a.findIndex(x => x._v === S.car) + d]; if (n) { n.click(); n.scrollIntoView({ block: 'nearest' }); } };
 $('strip').onkeydown = e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); const a = shown(); pickLiv(a[a.indexOf(S.liv) + d]); } };
 $('strip').onwheel = e => { if (!e.deltaX) $('strip').scrollLeft += e.deltaY; };
 addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'f') { e.preventDefault(); $('q').select(); } }); addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
-listen('tauri://drag-enter', () => $('drop').hidden = !S.liv); listen('tauri://drag-leave', () => $('drop').hidden = true); listen('tauri://drag-drop', e => { $('drop').hidden = true; const f = e.payload.paths[0]; if (f) load(f); });
+listen('tauri://drag-enter', () => $('drop').hidden = !S.liv); listen('tauri://drag-leave', () => $('drop').hidden = true); listen('tauri://drag-drop', e => { $('drop').hidden = true; const f = e.payload.paths[0]; if (f && !S.redirecting) load(f); });
 addEventListener('focus', guard(async () => { if (!S.car || S.pend) return; const st = await invoke('rescan'); if (JSON.stringify(st.installed) !== JSON.stringify(S.st.installed)) changed(st); }));
 
 // ---- settings
 $('openset').onclick = () => { drawSet(); $('set').showModal(); };
 const pickDir = async (key, title) => { const f = await open({ directory: true, title }); if (!f) return false; S.st = await invoke('set_setting', { key, value: f }); return true; };
+function workshopSettings() {
+  const menu = (label, keys, current, change) => {
+    const select = el('select', { onchange: e => {
+      change(e.target.value);
+      drawCars();
+      if (!S.car) return;
+      if (S.liv && !kept(S.liv)) { S.liv = shown()[0]; showArt(); }
+      drawStrip(); drawSide();
+    } }, ...keys.map(key => el('option', { value: key, textContent: t(key), selected: current === key })));
+    return el('label', { className: 'row' }, el('b', { textContent: label }), select);
+  };
+  const edition = menu(t('edition'), ['allEditions', 'standard'], standard() ? 'standard' : 'allEditions',
+    value => localStorage.edition = value);
+  const bits = new Set(S.cat.flatMap(v => v.liveries.flatMap(l => l.offer.shops)));
+  const settings = el('details', { className: 'workshops' },
+    el('summary', { textContent: t('workshops') }), el('p', { className: 'note', textContent: t('shopHelp') }));
+  for (const bit of [...bits].sort((a, b) => a - b)) {
+    settings.append(menu(shopName(bit), ['standard', 'ultimate', 'unknown'], shopType(bit, shops), value => {
+      shops[bit] = value;
+      localStorage.workshopEditions = JSON.stringify(shops);
+    }));
+  }
+  return [edition, settings];
+}
+
 function drawSet() {
   const s = S.st.settings, row = (n, k, title) => el('div', { className: 'row' }, el('b', { textContent: t(n) }), el('span', { textContent: s[k] || t('notset') }), el('button', { textContent: t('change'), onclick: guard(async () => { if (await pickDir(k, title)) { drawSet(); if (k === 'game') { $('set').close(); await boot(); } else if (S.car) changed(S.st); } }) }));
   const seg = el('div', { className: 'seg' }, ...[['fr', 'Français'], ['en', 'English']].map(([k, n]) => { const b = el('button', { textContent: n, onclick: guard(async () => { S.st = await invoke('set_setting', { key: 'lang', value: k }); setLang(k); drawSet(); if (S.car) { const c = S.car, l = S.liv; drawCars(); await pickCar(c, l); } }) }); b.setAttribute('aria-selected', lang === k); return b; }));
   const lr = el('div', { className: 'row' }, el('b', { textContent: t('language') }), seg); seg.style.gridColumn = 2;
-  $('set').replaceChildren(el('h2', { textContent: t('setTitle') }), row('fGame', 'game', t('pickGame')), row('fVodka', 'vodka', t('pickVodka')), row('fOut', 'out', t('fOut')), lr,
+  $('set').replaceChildren(el('h2', { textContent: t('setTitle') }), row('fGame', 'game', t('pickGame')), row('fVodka', 'vodka', t('pickVodka')), row('fOut', 'out', t('fOut')), lr, ...workshopSettings(),
     el('div', { className: 'end' }, el('button', { className: 'quiet', textContent: t('rebuild'), onclick: () => { $('set').close(); boot(true); } }), el('button', { className: 'film', textContent: t('close'), onclick: () => $('set').close() })));
 }
 function setLang(k) { lang = k; L = T[k]; document.documentElement.lang = k; document.querySelectorAll('[data-t]').forEach(e => e.textContent = t(e.dataset.t)); $('q').placeholder = t('search'); $('openset').textContent = t('settings'); }
@@ -194,7 +284,7 @@ async function boot(force = false) {
     while (!S.st.gameOk) await ask(t('needGame'), ['pickGame', 'film', () => pickDir('game', t('pickGame'))]);
     if (!S.st.vodkaOk && !localStorage.noVodka) await ask(t('needVodka'), ['pickVodka', 'film', () => pickDir('vodka', t('pickVodka'))], ['skip', 'quiet', () => { localStorage.noVodka = 1; return true; }]);
     const off = await listen('progress', e => { if (!steps.children.length) { msg.textContent = t('bootFirst'); steps.append(...[1, 2, 3, 4].map(i => el('li', { textContent: t('s' + i) }))); } [...steps.children].forEach((x, i) => x.className = i + 1 < e.payload ? 'done' : i + 1 === e.payload ? 'now' : ''); });
-    const c = await invoke('get_catalog', { force }); off(); S.cat = c.vehicles; for (const v of S.cat) v.liveries = v.liveries.flatMap(spread).sort((a, b) => !a.diffuse - !b.diffuse || b.offer.state - a.offer.state);
+    const c = await invoke('get_catalog', { force }); off(); S.textures = c.textures; S.cat = c.vehicles; for (const v of S.cat) v.liveries = v.liveries.flatMap(spread).sort((a, b) => !a.diffuse - !b.diffuse || b.offer.state - a.offer.state);
     use = new Map(); for (const v of S.cat) for (const l of v.liveries) { const k = main(l), u = use.get(k); if (!u) use.set(k, [v]); else if (u.at(-1) !== v) u.push(v); }
     viewer ??= new Viewer($('gl')); setPaint(localStorage.paint || S.color); setView(S.view); drawCars(); $('boot').hidden = true;
     const first = S.cat.find(v => v.liveries.some(inst)) || S.cat.find(v => v.id === 'elegy') || S.cat[0]; await pickCar(first, first.liveries.find(inst)); $('list').querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'center' });

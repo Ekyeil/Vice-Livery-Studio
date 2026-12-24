@@ -95,3 +95,12 @@ dialog h2{font-size:28px;margin-bottom:14px}
 @media(max-width:1200px){body{grid-template-columns:230px 1fr 264px}header h1{font-size:28px}}
 @media(max-height:760px){.liv{width:92px}.liv .pic{height:92px}.liv p{-webkit-line-clamp:1}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+select{font:inherit;color:inherit;background:var(--raise);border:1px solid var(--line);border-radius:6px;padding:7px 10px;max-width:100%}
+summary{cursor:pointer;font-weight:500}
+.workshops{padding:10px 0;border-block:1px solid var(--line)}
+.workshops p{margin:8px 0}
+.redirect[open]>:not(summary){margin-top:10px;width:100%}
+.redirect select,.redirect p{overflow-wrap:anywhere}
+#side>*{flex-shrink:0;overflow-wrap:anywhere}
+.offer{max-width:calc(100% - 12px)}

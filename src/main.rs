@@ -246,7 +246,22 @@ fn set_setting(app: State<App>, key: String, value: String) -> Res<Value> {
 #[tauri::command(async)]
 fn get_catalog(h: AppHandle, app: State<App>, force: bool) -> Res<Value> {
     let catalog = read_catalog(&app, force, |n| { let _ = h.emit("progress", n); })?;
-    serde_json::to_value(&*catalog).map_err(e("catalogue"))
+    let lib = app.lib()?;
+    let mut result = serde_json::to_value(&*catalog).map_err(e("catalogue"))?;
+    let mut textures = serde_json::Map::new();
+    for item in catalog.vehicles.iter().flat_map(|car| &car.liveries) {
+        for key in [&item.diffuse, &item.mask] {
+            if key.is_empty() || textures.contains_key(key.as_str()) { continue; }
+            let Ok(id) = u64::from_str_radix(key, 16) else { continue };
+            if let Ok(desc) = lib.desc(id) {
+                textures.insert(key.clone(), json!({
+                    "w": desc.w, "h": desc.h, "writable": desc.writable()
+                }));
+            }
+        }
+    }
+    result["textures"] = Value::Object(textures);
+    Ok(result)
 }
 
 fn read_catalog(app: &App, force: bool, progress: impl Fn(usize) + Sync) -> Res<Arc<Catalog>> {
