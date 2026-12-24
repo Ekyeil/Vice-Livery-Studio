@@ -269,6 +269,35 @@ fn get_catalog(h: AppHandle, app: State<App>, force: bool) -> Res<Value> {
     serde_json::to_value(&*c).map_err(e("catalogue"))
 }
 
+
+/// Returns stable livery identifiers and their known workshop metadata for scripted selection.
+#[tauri::command(async)]
+fn query_liveries(app: State<App>, vehicle: Option<String>, images_only: Option<bool>, workshop: Option<u8>) -> Res<Value> {
+    let catalog = app.s.lock().unwrap().catalog.clone().ok_or("catalogue has not been loaded")?;
+    let mut rows = Vec::new();
+    for car in &catalog.vehicles {
+        if vehicle.as_ref().is_some_and(|id| id != &car.id) { continue; }
+        for livery in &car.liveries {
+            let is_image = livery.diffuse.len() == 16 && u64::from_str_radix(&livery.diffuse, 16).is_ok();
+            if images_only == Some(true) && !is_image { continue; }
+            if workshop.is_some_and(|shop| !livery.offer.shops.contains(&shop)) { continue; }
+            let references: Vec<Value> = catalog.vehicles.iter().flat_map(|other| {
+                other.liveries.iter().filter(move |candidate| candidate.diffuse == livery.diffuse)
+                    .map(move |candidate| json!({ "vehicleId": other.id, "diffuseKey": candidate.diffuse }))
+            }).collect();
+            rows.push(json!({
+                "vehicleId": car.id, "vehicleName": car.name,
+                "diffuseKey": livery.diffuse, "maskKey": livery.mask,
+                "kind": if is_image { "image" } else { "design" },
+                "offer": livery.offer, "previewAvailable": car.archive.is_some(),
+                "unlockStatus": "unknown_without_save_data",
+                "sharedTextureReferences": references
+            }));
+        }
+    }
+    Ok(json!({ "schemaVersion": 1, "results": rows }))
+}
+
 #[tauri::command(async)]
 fn model(app: State<App>, id: String) -> Res<Response> {
     let v = app.s.lock().unwrap().catalog.as_ref().and_then(|c| c.vehicles.iter().find(|v| v.id == id).cloned()).ok_or("unknown vehicle")?;
@@ -461,7 +490,7 @@ fn main() {
                 });
             });
         })
-        .invoke_handler(tauri::generate_handler![start, set_setting, get_catalog, design_colors, model, load_image, refresh_pending, cancel_pending, install, restore, extract, save_guide, reveal, rescan])
+        .invoke_handler(tauri::generate_handler![start, set_setting, get_catalog, query_liveries, design_colors, model, load_image, refresh_pending, cancel_pending, install, restore, extract, save_guide, reveal, rescan])
         .run(tauri::generate_context!())
         .expect("could not start the window");
 }
