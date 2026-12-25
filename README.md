@@ -25,7 +25,7 @@ The same two liveries in the app:
 - **Replace**: pick your PNG or drop it on the window, check it on the car, then install it. Save your file again and the preview updates.
 - **Restore**: one button brings the original back.
 
-The interface is in English and French.
+The interface supports English, French and Simplified Chinese. On first launch, Chinese locales select 简体中文. Change languages in Settings at any time. Vehicle and livery names use the game’s Simplified Chinese texts when available and fall back to English.
 
 ![The flat image with panel outlines](docs/flat-outlines.png)
 
@@ -54,6 +54,16 @@ If the game sits directly at the root of the Windows drive (for example `C:\GTA6
 
 Images are 2048 × 2048. Transparent areas show the car's paint.
 
+## Standard Edition and workshop access
+
+Studio defaults to **Standard**. One-Eyed Willie's Auto Shop sells Mystery Paint Job (#41) exclusively in Ultimate Edition. Standard mode blocks direct installation on that slot. Offers that also have a regular shop remain available. In **Folders and language**, choose **All editions** for direct installation on Ultimate, or expand **Workshop access** to classify other shops. Special liveries (#40) and unidentified shops start as unknown.
+
+1. Turn off **Hide unavailable liveries** and select Mystery Paint Job. Open your own PNG or choose the existing replacement or stock image.
+2. Under **Copy to a Standard slot**, choose a destination on the same vehicle. Review the target name, shared textures and unlock requirements.
+3. Preview, then install. Restart the game and equip the **destination** livery. You can restore the destination independently and remove an earlier Mystery replacement from its own slot.
+
+Studio prefers a compatible writable image slot. When only recolourable designs are available, it can approximate Mystery artwork with a design's colour zones. Expect fewer colours and less detail. One-colour designs use the car paint for contrast. Check the preview before installing. Other designs sharing the mask also change. Unidentified vehicle groups cannot be matched safely.
+
 ## Good to know
 
 - Everything goes to `VODKA\mods\textures\livery_studio`. If another mod already replaces the same image, its file is renamed to `.off`, not deleted.
@@ -61,6 +71,10 @@ Images are 2048 × 2048. Transparent areas show the car's paint.
 - The PNG of a **recolourable design** holds zones and shapes, not a picture. To put your own art on a car, replace a livery instead. Replacing a design has not been tried in the game yet.
 - A few vehicles are not identified yet and only have the flat image.
 - A game update can change the files this app reads.
+
+## Local scripting
+
+The [JSON CLI](cli/README.md) can extract panels, compose artwork, render and compare revisions, then plan, verify or undo an installation.
 
 ## Build from source
 

@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod bridge;
 mod catalog;
+mod design_map;
 mod mesh;
 mod tex;
 
@@ -18,7 +20,7 @@ const OWN: &str = "livery_studio";
 #[serde(default)]
 struct Settings { game: String, vodka: String, out: String, lang: String }
 
-struct Pending { path: PathBuf, stamp: Option<SystemTime>, image: Rgba, d: String, m: String }
+struct Pending { palette: Option<String>, path: PathBuf, stamp: Option<SystemTime>, image: Rgba, d: String, m: String }
 
 #[derive(Default)]
 struct Inner {
@@ -244,6 +246,26 @@ fn set_setting(app: State<App>, key: String, value: String) -> Res<Value> {
 
 #[tauri::command(async)]
 fn get_catalog(h: AppHandle, app: State<App>, force: bool) -> Res<Value> {
+    let catalog = read_catalog(&app, force, |n| { let _ = h.emit("progress", n); })?;
+    let lib = app.lib()?;
+    let mut result = serde_json::to_value(&*catalog).map_err(e("catalogue"))?;
+    let mut textures = serde_json::Map::new();
+    for item in catalog.vehicles.iter().flat_map(|car| &car.liveries) {
+        for key in [&item.diffuse, &item.mask] {
+            if key.is_empty() || textures.contains_key(key.as_str()) { continue; }
+            let Ok(id) = u64::from_str_radix(key, 16) else { continue };
+            if let Ok(desc) = lib.desc(id) {
+                textures.insert(key.clone(), json!({
+                    "w": desc.w, "h": desc.h, "writable": desc.writable()
+                }));
+            }
+        }
+    }
+    result["textures"] = Value::Object(textures);
+    Ok(result)
+}
+
+fn read_catalog(app: &App, force: bool, progress: impl Fn(usize) + Sync) -> Res<Arc<Catalog>> {
     let _one = app.job.lock().unwrap();
     let lib = app.lib()?;
     let file = app.data.join("catalog.json");
@@ -256,7 +278,7 @@ fn get_catalog(h: AppHandle, app: State<App>, force: bool) -> Res<Value> {
             if !app.tool.is_file() || !app.tool.with_file_name("gta6_names").is_dir() { return Err("err_tool".into()); }
             let tmp = app.work("catalog")?;
             let _ = std::fs::remove_dir_all(&tmp);
-            let r = catalog::build(&app.tool(None), |k| lib.has(k), &tmp, |n| { let _ = h.emit("progress", n); });
+            let r = catalog::build(&app.tool(None), |k| lib.has(k), &tmp, progress);
             let _ = std::fs::remove_dir_all(&tmp);
             let _ = std::fs::remove_dir_all(app.data.join("models"));
             let c = r?;
@@ -266,16 +288,28 @@ fn get_catalog(h: AppHandle, app: State<App>, force: bool) -> Res<Value> {
     };
     let c = Arc::new(c);
     app.s.lock().unwrap().catalog = Some(c.clone());
-    serde_json::to_value(&*c).map_err(e("catalogue"))
+    Ok(c)
+}
+
+
+/// Returns stable livery identifiers and their known workshop metadata for scripted selection.
+#[tauri::command(async)]
+fn query_liveries(app: State<App>, vehicle: Option<String>, images_only: Option<bool>, workshop: Option<u8>) -> Res<Value> {
+    let catalog = app.s.lock().unwrap().catalog.clone().ok_or("catalogue has not been loaded")?;
+    Ok(bridge::query(&catalog, vehicle.as_deref(), images_only.unwrap_or(false), workshop, false))
 }
 
 #[tauri::command(async)]
 fn model(app: State<App>, id: String) -> Res<Response> {
+    model_bytes(&app, id).map(Response::new)
+}
+
+fn model_bytes(app: &App, id: String) -> Res<Vec<u8>> {
     let v = app.s.lock().unwrap().catalog.as_ref().and_then(|c| c.vehicles.iter().find(|v| v.id == id).cloned()).ok_or("unknown vehicle")?;
     let archive = v.archive.ok_or("err_model")?;
     let dir = app.data.join("models");
     let file = dir.join(format!("{id}.bin"));
-    if let Ok(b) = std::fs::read(&file) { return Ok(Response::new(b)); }
+    if let Ok(b) = std::fs::read(&file) { return Ok(b); }
     let _one = app.job.lock().unwrap();
     std::fs::create_dir_all(&dir).map_err(e("models"))?;
     let names = dir.join("names");
@@ -286,10 +320,10 @@ fn model(app: State<App>, id: String) -> Res<Response> {
     let tmp = app.work("model")?;
     let b = mesh::export(&tool, &archive, &format!("{id}_mid"), &tmp).or_else(|_| mesh::export(&tool, &archive, &id, &tmp)).map_err(|_| "err_model".to_string())?;
     let _ = std::fs::write(&file, &b);
-    Ok(Response::new(b))
+    Ok(b)
 }
 
-fn load(app: &App, path: &Path, d: &str, m: &str) -> Res<Value> {
+fn load(app: &App, path: &Path, d: &str, m: &str, palette: Option<String>) -> Res<Value> {
     let key = u64::from_str_radix(if d.is_empty() { m } else { d }, 16).map_err(e("livery"))?;
     let want = app.lib()?.desc(key)?;
     let stamp = std::fs::metadata(path).and_then(|x| x.modified()).ok();
@@ -298,23 +332,37 @@ fn load(app: &App, path: &Path, d: &str, m: &str) -> Res<Value> {
     let clear = im.pixels().filter(|p| p[3] < 250).count();
     let im = if (w as usize, h as usize) == (want.w, want.h) { im } else {
         image::imageops::resize(&im, want.w as u32, want.h as u32, if d.is_empty() { image::imageops::FilterType::Nearest } else { image::imageops::FilterType::Lanczos3 }) };
-    app.s.lock().unwrap().pending = Some(Arc::new(Pending { path: path.into(), stamp, image: Rgba { w: want.w, h: want.h, px: im.into_raw() }, d: d.into(), m: m.into() }));
+    let mut image = Rgba { w: want.w, h: want.h, px: im.into_raw() };
+    if let Some(colors) = &palette {
+        if !d.is_empty() { return Err("err_palette".into()); }
+        design_map::convert(&mut image, colors)?;
+    }
+    app.s.lock().unwrap().pending = Some(Arc::new(Pending {
+        path: path.into(), stamp, image, palette, d: d.into(), m: m.into()
+    }));
     Ok(json!({ "w": w, "h": h, "needW": want.w, "needH": want.h, "clear": clear as f64 / (w as f64 * h as f64),
         "file": path.file_name().map(|n| n.to_string_lossy().into_owned()) }))
 }
 #[tauri::command(async)]
-fn load_image(app: State<App>, path: String, d: String, m: String) -> Res<Value> { load(&app, Path::new(&path), &d, &m) }
+fn load_image(app: State<App>, path: String, d: String, m: String, palette: Option<String>) -> Res<Value> {
+    let _one = app.job.lock().unwrap();
+    load(&app, Path::new(&path), &d, &m, palette)
+}
 
 /// Reloads the chosen image when an editor has saved it again.
 #[tauri::command(async)]
 fn refresh_pending(app: State<App>) -> Res<Option<Value>> {
+    let _one = app.job.lock().unwrap();
     let Some(p) = app.s.lock().unwrap().pending.clone() else { return Ok(None) };
     let now = std::fs::metadata(&p.path).and_then(|x| x.modified()).ok();
     if now.is_none() || now == p.stamp || now.is_some_and(|t| t.elapsed().is_ok_and(|x| x < Duration::from_millis(400))) { return Ok(None); }
-    load(&app, &p.path, &p.d, &p.m).map(Some)
+    load(&app, &p.path, &p.d, &p.m, p.palette.clone()).map(Some)
 }
-#[tauri::command]
-fn cancel_pending(app: State<App>) { app.s.lock().unwrap().pending = None; }
+#[tauri::command(async)]
+fn cancel_pending(app: State<App>) {
+    let _one = app.job.lock().unwrap();
+    app.s.lock().unwrap().pending = None;
+}
 
 /// Sets a replacement aside instead of deleting it.
 fn set_aside(p: &Path) -> Res<()> {
@@ -324,12 +372,7 @@ fn set_aside(p: &Path) -> Res<()> {
     std::fs::rename(p, to).map_err(e("err_locked"))
 }
 
-#[tauri::command(async)]
-fn install(app: State<App>) -> Res<Value> {
-    let _one = app.job.lock().unwrap();
-    let p = app.s.lock().unwrap().pending.clone().ok_or("no image chosen")?;
-    let lib = app.lib()?;
-    let dir = app.mods()?.join(OWN);
+fn replacement_files(lib: &Library, p: &Pending) -> Res<Vec<(u64, Vec<u8>)>> {
     let mut files: Vec<(u64, Vec<u8>)> = vec![];
     if p.d.is_empty() {
         let k = u64::from_str_radix(&p.m, 16).map_err(e("livery"))?;
@@ -348,6 +391,25 @@ fn install(app: State<App>) -> Res<Value> {
             files.push((mk, lib.build(mk, &mask)?));
         }
     }
+    Ok(files)
+}
+
+#[tauri::command(async)]
+fn install(app: State<App>, vehicle: String, d: String, m: String, standard: bool) -> Res<Value> {
+    let _one = app.job.lock().unwrap();
+    let p = app.s.lock().unwrap().pending.clone().ok_or("no image chosen")?;
+    if p.d != d || p.m != m { return Err("err_target".into()); }
+    if standard {
+        let state = app.s.lock().unwrap();
+        let slot = state.catalog.as_ref()
+            .and_then(|c| c.vehicles.iter().find(|car| car.id == vehicle))
+            .and_then(|car| car.liveries.iter().find(|l| l.diffuse == d && l.mask == m))
+            .ok_or("err_target")?;
+        if slot.offer.shops.as_slice() == [41] { return Err("err_edition".into()); }
+    }
+    let lib = app.lib()?;
+    let dir = app.mods()?.join(OWN);
+    let files = replacement_files(&lib, &p)?;
     std::fs::create_dir_all(&dir).map_err(e("mods folder"))?;
     let tmp = |k: u64| dir.join(format!("{k:016X}.tmp"));
     for (k, b) in &files { std::fs::write(tmp(*k), b).map_err(e("mods folder"))?; }
@@ -446,6 +508,11 @@ fn main() {
     let mut settings: Settings = std::fs::read(data.join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     if settings.out.is_empty() { settings.out = here.join("Extracted").display().to_string(); }
     let app = App { tool: here.join("tools/openrage-cli.exe"), data: data.clone(), s: Mutex::new(Inner { settings, ..Default::default() }), job: Mutex::new(()) };
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("--livery-job")) {
+        if let Some(dir) = args.next() { bridge::run(&app, Path::new(&dir)); }
+        return;
+    }
     std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", data.join("webview"));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -461,7 +528,7 @@ fn main() {
                 });
             });
         })
-        .invoke_handler(tauri::generate_handler![start, set_setting, get_catalog, design_colors, model, load_image, refresh_pending, cancel_pending, install, restore, extract, save_guide, reveal, rescan])
+        .invoke_handler(tauri::generate_handler![start, set_setting, get_catalog, query_liveries, design_colors, model, load_image, refresh_pending, cancel_pending, install, restore, extract, save_guide, reveal, rescan])
         .run(tauri::generate_context!())
         .expect("could not start the window");
 }
